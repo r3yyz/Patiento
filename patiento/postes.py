@@ -27,6 +27,7 @@ LONGUEUR_CODE = 8
 VALIDITE_CODE = 15 * 60
 ESSAIS_MAX = 5
 BLOCAGE = 5 * 60
+BLOCAGE_CODE = 15 * 60
 ITERATIONS = 200_000
 
 
@@ -74,7 +75,7 @@ class Postes:
         self.horloge = horloge
         self.verrou = threading.Lock()
         self.codes = {}      # empreinte -> {nom, role, salles, partage, titulaire, expire}
-        self.echecs_code = 0
+        self.echecs_client = {}  # adresse -> [échecs, bloquée jusqu'à]
         self.sessions = {}   # jeton de session -> {poste_id, utilisateur_id, derniere}
         self.echecs_poste = {}  # poste_id -> [nombre, bloqué jusqu'à]
         self.lecture_seule = False
@@ -124,45 +125,55 @@ class Postes:
                 "expire": self.horloge() + VALIDITE_CODE}
         return code
 
-    def _prendre_code(self, code):
-        """Retire et renvoie les attributs du code s'il est valide, sinon None."""
+    def _chercher_code(self, code):
+        """Renvoie (attributs, retrait) si le code est valide, sinon None. Ne retire rien."""
         h = _empreinte(code)
         trouve = None
         for connu in list(self.codes):  # comparaison à temps constant sur toutes les entrées
             if hmac.compare_digest(connu, h):
                 trouve = connu
         if trouve is not None:
-            attrs = self.codes.pop(trouve)
-            return attrs if attrs["expire"] > self.horloge() else None
-        dossier = self.data_dir / "codes-admin"
-        fichier = dossier / h
+            attrs = self.codes[trouve]
+            return (attrs, lambda: self.codes.pop(trouve, None)) if attrs["expire"] > self.horloge() else None
+        fichier = self.data_dir / "codes-admin" / h
         try:
             expire = float(fichier.read_text())
-            fichier.unlink()
         except (OSError, ValueError):
             return None
         if expire <= self.horloge():
             return None
-        return {"nom": "Administration", "role": "admin", "partage": False, "titulaire": "", "salles": None}
+        attrs = {"nom": "Administration", "role": "admin", "partage": False, "titulaire": "", "salles": None}
+        return attrs, lambda: fichier.unlink(missing_ok=True)
 
-    def consommer_code(self, code):
+    def consommer_code(self, code, client=""):
         code = _normaliser_code(code)
         with self.verrou:
-            attrs = self._prendre_code(code) if code else None
-            if attrs is None:
-                self.echecs_code += 1
-                if self.echecs_code >= ESSAIS_MAX:  # trop d'essais : tous les codes en attente sont annulés
-                    self.codes.clear()
-                    self.echecs_code = 0
+            maintenant = self.horloge()
+            essais = self.echecs_client.setdefault(client, [0, 0])
+            if essais[1] > maintenant:
+                raise ValueError("Trop d'essais : réessayez dans quelques minutes.")
+            trouve = self._chercher_code(code) if code else None
+            if trouve is None:
+                essais[0] += 1
+                if essais[0] >= ESSAIS_MAX:
+                    essais[:] = [0, maintenant + BLOCAGE_CODE]
                 raise ValueError("Code invalide ou expiré.")
-            self.echecs_code = 0
+            attrs, retirer = trouve
             jeton = secrets.token_urlsafe(32)
             poste_id = secrets.token_hex(8)
             self.donnees["postes"][poste_id] = {
                 "nom": attrs["nom"], "role": attrs["role"], "salles": attrs["salles"],
                 "partage": attrs["partage"], "titulaire": attrs["titulaire"],
                 "empreinte": _empreinte(jeton), "cree": self._jour(), "dernier": self._jour()}
-            self._ecrire()
+            try:  # le poste est écrit d'abord : en cas d'échec, le code reste valide
+                self._ecrire()
+            except (OSError, ValueError) as exc:
+                del self.donnees["postes"][poste_id]
+                if isinstance(exc, ValueError):
+                    raise
+                raise ValueError("Impossible d'enregistrer le poste : réessayez.") from exc
+            retirer()
+            essais[:] = [0, 0]
             return jeton
 
     def _jour(self):

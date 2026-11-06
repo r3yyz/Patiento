@@ -37,13 +37,41 @@ class TestPostes(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.p.consommer_code(code)
 
-    def test_cinq_essais_faux_annulent(self):
-        code = self.p.creer_code("PC", "praticien", ["1"])
-        for _ in range(5):
+    def echouer(self, client, n=5):
+        for _ in range(n):
             with self.assertRaises(ValueError):
-                self.p.consommer_code("AAAAAAAA")
+                self.p.consommer_code("AAAAAAAA", client)
+
+    def test_blocage_par_adresse(self):
+        code = self.p.creer_code("PC", "praticien", ["1"])
+        self.echouer("10.0.0.1")
+        with self.assertRaises(ValueError):  # même avec le bon code
+            self.p.consommer_code(code, "10.0.0.1")
+        self.assertTrue(self.p.consommer_code(code, "10.0.0.2"))  # autre adresse : code intact
+
+    def test_blocage_code_admin(self):
+        code = creer_code_admin(self.dir, self.h)
+        self.echouer("10.0.0.1")
         with self.assertRaises(ValueError):
-            self.p.consommer_code(code)
+            self.p.consommer_code(code, "10.0.0.1")
+        self.assertTrue(self.p.consommer_code(code, "10.0.0.2"))
+
+    def test_fin_du_blocage(self):
+        self.echouer("10.0.0.1")
+        self.h.t += 15 * 60 + 1
+        code = self.p.creer_code("PC", "praticien", ["1"])  # créé après : le code dure aussi 15 min
+        self.assertTrue(self.p.consommer_code(code, "10.0.0.1"))
+
+    def test_ecriture_impossible_garde_le_code(self):
+        (self.dir / "postes.json").write_text("{pas du json")
+        p = Postes(self.dir, self.h)
+        code = p.creer_code("PC", "praticien", None)
+        adm = creer_code_admin(self.dir, self.h)
+        for c in (code, adm):
+            with self.assertRaises(ValueError):
+                p.consommer_code(c)
+        self.assertEqual(len(p.codes), 1)
+        self.assertEqual(len(list((self.dir / "codes-admin").iterdir())), 1)
 
     def test_fichier_sans_secret_et_en_600(self):
         code = self.p.creer_code("PC", "praticien", ["1"])
