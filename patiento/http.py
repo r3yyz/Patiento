@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from .conversion import FORMATS_IMAGE, FORMATS_PRESENTATION, convertir_diaporama
+from .conversion import FORMATS_IMAGE, FORMATS_REFUSES, controler_fichier, convertir_diaporama
 from .etat import Store, Voix
 from .journal import Journal
 from .postes import ACCES_ECRAN, Postes
@@ -577,8 +577,10 @@ class Handler(BaseHTTPRequestHandler):
     def televerser(self, acces):
         nom = unquote(self.headers.get("X-Nom-Fichier", "fichier"))
         ext = Path(nom).suffix.lower()
-        if ext not in FORMATS_PRESENTATION | FORMATS_IMAGE | {".pdf"}:
-            return self.erreur(400, "Format non pris en charge : PowerPoint, PDF, PNG ou JPG.")
+        if ext in FORMATS_REFUSES:
+            return self.erreur(400, "Les présentations ne sont plus acceptées : exportez-la en PDF depuis PowerPoint ou LibreOffice.")
+        if ext not in FORMATS_IMAGE | {".pdf"}:
+            return self.erreur(400, "Format non pris en charge : PDF, PNG ou JPG.")
         taille = self.taille_recue()
         if not 0 < taille <= MAX_UPLOAD:
             return self.erreur(400, "Fichier vide ou trop volumineux (200 Mo maximum).")
@@ -603,6 +605,12 @@ class Handler(BaseHTTPRequestHandler):
             shutil.rmtree(travail, ignore_errors=True)
             self.app.store.etat_conversion("erreur", f"Envoi interrompu : {exc}")
             return self.erreur(400, "Envoi interrompu.")
+        try:
+            controler_fichier(source, ext)
+        except ValueError as exc:
+            shutil.rmtree(travail, ignore_errors=True)
+            self.app.store.etat_conversion("erreur", str(exc))
+            return self.erreur(400, str(exc))
         threading.Thread(target=convertir_diaporama,
                          args=(self.app.slides_dir, source, Path(nom).name,
                                self.app.store.etat_conversion, self.app.store.fin_conversion),

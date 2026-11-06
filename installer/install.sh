@@ -46,8 +46,7 @@ KIOSK_HOME="$(getent passwd "$KIOSK_USER" | cut -d: -f6)"
 
 echo "==> Paquets système"
 apt-get update
-apt-get install -y python3 python3-venv curl openssl poppler-utils libreoffice-impress \
-  fonts-crosextra-carlito fonts-crosextra-caladea fonts-liberation2 fonts-dejavu-core
+apt-get install -y python3 python3-venv curl openssl poppler-utils bubblewrap
 command -v chromium >/dev/null || command -v chromium-browser >/dev/null || \
   apt-get install -y chromium || apt-get install -y chromium-browser
 
@@ -120,6 +119,7 @@ Wants=network-online.target
 User=$SVC_USER
 Environment=APPEL_PORT=$PORT
 Environment=APPEL_DATA=$DATA_DIR
+Environment=APPEL_ISOLATION=obligatoire
 Environment=HOME=$DATA_DIR
 $ENV_VOIX
 ExecStart=$PYTHON $APP_DIR/server.py
