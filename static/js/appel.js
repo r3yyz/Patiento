@@ -100,6 +100,8 @@ function afficherVerrou() {
   $("formulaire").reset();
   majApercu();
   $("liste-appels").replaceChildren();
+  const notification = document.querySelector(".notification");
+  if (notification) { notification.textContent = ""; notification.classList.remove("visible"); }
   $("page-choix").hidden = true;
   $("page-appel").hidden = true;
   $("page-verrou").hidden = false;
@@ -123,7 +125,8 @@ function rendre() {
 
 async function recharger() {
   accesPromesse = null; // force une nouvelle lecture de /api/moi
-  moi = await chargerAcces();
+  const lu = await chargerAcces();
+  if (Object.keys(lu).length) moi = lu; // lecture en échec : on garde l'accès connu, verrou compris
   const rep = await fetch("/api/etat", { cache: "no-store" });
   if (rep.ok) { etat = await rep.json(); decalage = etat.maintenant - Date.now() / 1000; }
   rendre();
