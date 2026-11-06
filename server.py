@@ -24,6 +24,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from patiento.etat import Voix
+from patiento.postes import creer_code_admin
 from patiento.http import Application, Handler, RedirectionHttps, ServeurHttps
 
 APP_DIR = Path(__file__).resolve().parent
@@ -43,6 +44,10 @@ def ouvrir(classe, port, handler, variable="APPEL_PORT"):
 
 
 def main():
+    if "--code-admin" in sys.argv[1:]:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        print(creer_code_admin(DATA_DIR))
+        return
     os.umask(0o027)  # fichiers créés en 640 : lisibles par le groupe, fermés aux autres
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     for reste in DATA_DIR.glob("conversion-*"):  # conversions interrompues
