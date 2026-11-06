@@ -19,7 +19,7 @@ CIVILITES = {"Mme": ("Madame", "attendue"), "M.": ("Monsieur", "attendu")}
 NOM_VALIDE = re.compile(r"^[^\W\d_](?:[^\W\d_]|[ '’.\-]){0,39}$")
 NUMERO_VALIDE = re.compile(r"^[0-9A-Za-z-]{1,10}$")
 FORMATS_APPEL = ("civilite_nom", "initiale_nom", "numero")
-CHOIX = {"format_appel": FORMATS_APPEL, "annonce_vocale": ("complete", "sans_nom", "aucune")}
+CHOIX = {"format_appel": FORMATS_APPEL, "annonce_vocale": ("complete", "salle", "aucune")}
 MAX_ATTENTE = 20
 DELAI_DOUBLON = 10   # secondes : un même appel renvoyé juste après son passage est ignoré
 HEURE_VALIDE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -36,7 +36,7 @@ DEFAULT_CONFIG = {
     "format_appel": "civilite_nom",   # civilite_nom | initiale_nom | numero
     "afficher_pole_praticien": False,
     "afficher_recents": False,
-    "annonce_vocale": "complete",     # complete | sans_nom | aucune
+    "annonce_vocale": "complete",     # complete | salle | aucune
     "verrouillage_minutes": 5,        # minutes avant verrouillage d'une session (1 à 30)
     "diaporama": {"version": "", "fichiers": [], "source": "", "date": ""},
 }
@@ -245,7 +245,9 @@ class Store:
         numero = str(numero or "").strip()
         prononciation = re.sub(r"\s+", " ", str(prononciation or "")).strip()
         format_appel = "numero" if discret else self.config.get("format_appel", "civilite_nom")
-        if format_appel != "numero" and not NOM_VALIDE.match(nom):
+        if format_appel == "numero":  # le vrai nom n'est ni validé ni conservé
+            nom = civilite = precision = prononciation = ""
+        elif not NOM_VALIDE.match(nom):
             raise ValueError("Nom invalide (lettres, espaces, tirets, apostrophes et points, 40 caractères maximum).")
         if prononciation and not NOM_VALIDE.match(prononciation):
             raise ValueError("Prononciation invalide (lettres uniquement, 40 caractères maximum).")
@@ -278,7 +280,7 @@ class Store:
                 "precision": precision,
                 "identite": textes["identite"],
                 "phrase": textes["phrase"],
-                "vocal": textes["vocal_complet"],  # interne : jamais dans _appel_public
+                "vocal": textes["vocal_complet"],  # peut contenir la prononciation (repli voix du navigateur) ; seul le champ prononciation reste interne
                 "statut": "attente",
                 "cree": time.time(),
                 "affiche_a": 0,

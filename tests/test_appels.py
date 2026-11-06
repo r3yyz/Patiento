@@ -44,6 +44,12 @@ class TestAppels(unittest.TestCase):
         self.assertIn("Dvorjak", self.s.attente[-1]["vocal"])
         self.assertNotIn("Dvorjak", a["phrase"])
 
+    def test_discret_ne_garde_pas_le_nom(self):
+        a = self.s.appeler("1", "Mme", "Zorglub", "Q", numero="7", discret=True, prononciation="Zorglub")
+        self.assertNotIn("Zorglub", repr(self.s._appel_public(self.s.attente[0])))
+        self.assertNotIn("Zorglub", repr(self.s.attente[0]))
+        self.assertEqual((a["nom"], a["civilite"], a["precision"]), ("", "", ""))
+
     def test_file_bornee(self):
         for i in range(20):
             self.s.appeler("1", "M.", "Nom" + "a" * i, "")
