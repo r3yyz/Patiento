@@ -96,6 +96,10 @@ function afficherAppels() {
 }
 
 function afficherVerrou() {
+  // Aucun nom de patient ne reste dans la page d'un poste verrouillé.
+  $("formulaire").reset();
+  majApercu();
+  $("liste-appels").replaceChildren();
   $("page-choix").hidden = true;
   $("page-appel").hidden = true;
   $("page-verrou").hidden = false;

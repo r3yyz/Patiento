@@ -8,6 +8,16 @@ function ecouterEtat(surEtat, indicateur) {
     indicateur.classList.toggle("ok", ok);
     indicateur.textContent = ok ? "Connecté" : "Reconnexion…";
   };
+  // Flux tombé : seule une réponse 401 de /api/moi (accès révoqué) vide la page.
+  // Coupure réseau, redémarrage ou 5xx : on ne touche à rien. Une vérification par relance (3 s).
+  const verifierAcces = async () => {
+    try {
+      const rep = await fetch("/api/moi", { cache: "no-store" });
+      if (rep.status !== 401) return;
+      document.body.replaceChildren();
+      location.replace("/autoriser");
+    } catch (err) { /* hors ligne : on garde la page */ }
+  };
   const connecter = () => {
     source = new EventSource("/evenements");
     source.onmessage = (e) => { marquer(true); surEtat(JSON.parse(e.data)); };
@@ -15,6 +25,7 @@ function ecouterEtat(surEtat, indicateur) {
       marquer(false);
       if (source.readyState === EventSource.CLOSED) {
         clearTimeout(minuteur);
+        verifierAcces();
         minuteur = setTimeout(connecter, 3000);
       }
     };
