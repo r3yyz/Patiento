@@ -43,6 +43,7 @@ def ouvrir(classe, port, handler, variable="APPEL_PORT"):
 
 
 def main():
+    os.umask(0o027)  # fichiers créés en 640 : lisibles par le groupe, fermés aux autres
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     for reste in DATA_DIR.glob("conversion-*"):  # conversions interrompues
         shutil.rmtree(reste, ignore_errors=True)

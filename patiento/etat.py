@@ -1,5 +1,6 @@
 """État de l'application : configuration, appels en mémoire, voix facultative."""
 
+import copy
 import io
 import json
 import os
@@ -18,24 +19,25 @@ CIVILITES = {"Mme": ("Madame", "attendue"), "M.": ("Monsieur", "attendu")}
 NOM_VALIDE = re.compile(r"^[^\W\d_](?:[^\W\d_]|[ '’.\-]){0,39}$")
 NUMERO_VALIDE = re.compile(r"^[0-9A-Za-z-]{1,10}$")
 FORMATS_APPEL = ("civilite_nom", "initiale_nom", "numero")
+CHOIX = {"format_appel": FORMATS_APPEL, "annonce_vocale": ("complete", "sans_nom", "aucune")}
 MAX_ATTENTE = 20
 DELAI_DOUBLON = 10   # secondes : un même appel renvoyé juste après son passage est ignoré
 HEURE_VALIDE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 DEFAULT_CONFIG = {
     "cabinet": "Maison de santé",
-    # Une salle = un cabinet de consultation, rattaché à un pôle. À adapter dans la page Contenus.
-    "salles": (
-        [{"salle": str(i), "pole": "Médecine", "praticien": ""} for i in range(1, 8)]      # 6 généralistes + 1 spécialiste
-        + [{"salle": str(i), "pole": "Dentaire", "praticien": ""} for i in range(8, 10)]
-        + [{"salle": str(i), "pole": "Kinésithérapie", "praticien": ""} for i in range(10, 12)]
-        + [{"salle": "12", "pole": "Infirmiers", "praticien": ""}]
-    ),
+    # Une salle = un cabinet de consultation. À adapter dans la page Contenus.
+    "salles": [{"salle": str(i), "pole": "", "praticien": ""} for i in range(1, 4)],
     "messages": [],
     "duree_appel": 25,        # secondes d'affichage plein écran par appel
     "duree_diapo": 10,        # secondes par diapositive
     "duree_historique": 5,    # minutes pendant lesquelles un appel reste listé
     "horaires": {"debut": "08:00", "fin": "21:00"},
+    "format_appel": "civilite_nom",   # civilite_nom | initiale_nom | numero
+    "afficher_pole_praticien": False,
+    "afficher_recents": False,
+    "annonce_vocale": "complete",     # complete | sans_nom | aucune
+    "verrouillage_minutes": 5,        # minutes avant verrouillage d'une session (1 à 30)
     "diaporama": {"version": "", "fichiers": [], "source": "", "date": ""},
 }
 
@@ -78,7 +80,7 @@ class Voix:
 # État de l'application
 # --------------------------------------------------------------------------
 def charger_config(fichier):
-    config = json.loads(json.dumps(DEFAULT_CONFIG))
+    config = copy.deepcopy(DEFAULT_CONFIG)
     if fichier.exists():
         try:
             config.update(json.loads(fichier.read_text(encoding="utf-8")))
@@ -143,6 +145,7 @@ class Store:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         tmp = self.config_file.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.config, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.chmod(tmp, 0o640)
         os.replace(tmp, self.config_file)
 
     def _salle(self, numero):
@@ -381,22 +384,35 @@ class Store:
 
     def definir_reglages(self, donnees):
         with self.cond:
-            c = self.config
+            c = copy.deepcopy(self.config)  # tout est validé sur la copie, puis remplacé d'un coup
             if "cabinet" in donnees:
                 c["cabinet"] = re.sub(r"\s+", " ", str(donnees["cabinet"])).strip()[:80]
             for cle, mini, maxi in (("duree_appel", 5, 120), ("duree_diapo", 3, 120),
-                                    ("duree_historique", 1, 30)):
+                                    ("duree_historique", 1, 30), ("verrouillage_minutes", 1, 30)):
                 if cle in donnees:
                     try:
                         c[cle] = max(mini, min(maxi, int(donnees[cle])))
                     except (TypeError, ValueError):
                         raise ValueError("Les durées doivent être des nombres entiers.") from None
+            for cle, valeurs in CHOIX.items():
+                if cle in donnees:
+                    if donnees[cle] not in valeurs:
+                        raise ValueError(f"Valeur invalide pour « {cle} ».")
+                    c[cle] = donnees[cle]
+            for cle in ("afficher_pole_praticien", "afficher_recents"):
+                if cle in donnees:
+                    if not isinstance(donnees[cle], bool):
+                        raise ValueError(f"« {cle} » doit être vrai ou faux.")
+                    c[cle] = donnees[cle]
             if "horaires" in donnees:
-                debut = str(donnees["horaires"].get("debut", ""))
-                fin = str(donnees["horaires"].get("fin", ""))
+                h = donnees["horaires"]
+                if not isinstance(h, dict):
+                    raise ValueError("Horaires invalides (format HH:MM).")
+                debut, fin = str(h.get("debut", "")), str(h.get("fin", ""))
                 if not (HEURE_VALIDE.match(debut) and HEURE_VALIDE.match(fin)):
                     raise ValueError("Horaires invalides (format HH:MM).")
                 c["horaires"] = {"debut": debut, "fin": fin}
+            self.config = c
             self._enregistrer()
             self._change()
 
