@@ -3,7 +3,6 @@
 import logging
 import os
 import re
-import resource
 import shutil
 import subprocess
 import time
@@ -14,6 +13,7 @@ FORMATS_REFUSES = {".pptx", ".ppt", ".ppsx", ".pps", ".odp"}
 SIGNATURES = {".pdf": b"%PDF-", ".png": b"\x89PNG\r\n\x1a\n", ".jpg": b"\xff\xd8\xff", ".jpeg": b"\xff\xd8\xff"}
 MAX_PAGES = 100
 MAX_TRAVAIL = 1024 ** 3
+MAX_FICHIER = 10 * 1024 * 1024
 journal_technique = logging.getLogger("patiento")
 
 
@@ -49,14 +49,9 @@ def commande_isolee(commande, travail, exiger=False):
     return isole + ["--"] + list(commande)
 
 
-def _limites():
-    """Plafonds du processus de conversion : mémoire 1 Go, CPU 300 s, fichier 1 Go."""
-    for ressource, valeur in ((resource.RLIMIT_AS, 1024 ** 3), (resource.RLIMIT_CPU, 300),
-                              (resource.RLIMIT_FSIZE, MAX_TRAVAIL)):
-        try:
-            resource.setrlimit(ressource, (valeur, valeur))
-        except (ValueError, OSError):
-            pass  # shortcut: limite non applicable sur ce système (macOS), l'isolation reste la protection
+# Mémoire 1 Go (ko), CPU 300 s, fichier produit 10 Mo (blocs de 512 octets) : 100 pages font moins de 1 Go.
+LIMITES = ('ulimit -v 1048576 2>/dev/null; ulimit -t 300; '
+           f'ulimit -f {MAX_FICHIER // 512}; exec "$@"')
 
 
 def nettoyer_diapos(slides_dir, garder):
@@ -80,10 +75,10 @@ def convertir_diaporama(slides_dir, source, nom_origine, sur_etat, sur_fin):
         else:
             sur_etat("en_cours", "Création des images…")
             commande = commande_isolee(
-                ["pdftoppm", "-png", "-l", str(MAX_PAGES + 1), "-scale-to-x", "1920", "-scale-to-y", "-1",
+                ["sh", "-c", LIMITES, "sh", "pdftoppm", "-png", "-l", str(MAX_PAGES + 1), "-scale-to-x", "1920", "-scale-to-y", "-1",
                  str(source), str(sortie / "diapo")],
                 travail, exiger=os.environ.get("APPEL_ISOLATION") == "obligatoire")
-            subprocess.run(commande, check=True, timeout=600, capture_output=True, preexec_fn=_limites)
+            subprocess.run(commande, check=True, timeout=600, capture_output=True)
         fichiers = sorted((f.name for f in sortie.iterdir()),
                           key=lambda n: int(re.findall(r"\d+", n)[-1]))
         if not fichiers:
@@ -101,7 +96,10 @@ def convertir_diaporama(slides_dir, source, nom_origine, sur_etat, sur_fin):
         sur_etat("erreur", f"Outil manquant sur le serveur : {exc.filename}")
     except subprocess.TimeoutExpired:
         sur_etat("erreur", "La conversion a pris trop de temps.")
-    except (ValueError, RuntimeError, OSError, subprocess.CalledProcessError) as exc:
+    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
         sur_etat("erreur", f"Échec de la conversion : {exc}")
+    except Exception:  # noqa: BLE001  filet : l'état ne doit jamais rester « en_cours »
+        journal_technique.exception("Erreur inattendue pendant la conversion.")
+        sur_etat("erreur", "Échec de la conversion.")
     finally:
         shutil.rmtree(travail, ignore_errors=True)

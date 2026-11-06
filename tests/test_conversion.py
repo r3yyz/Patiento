@@ -1,5 +1,6 @@
 import json
 import shutil
+import subprocess
 import tempfile
 import time
 import unittest
@@ -110,6 +111,54 @@ class TestPlafondPages(unittest.TestCase):
             convertir_diaporama(racine / "d", source, "a.pdf", lambda e, m: etats.append((e, m)), None)
         self.assertEqual(etats[-1][0], "erreur")
         self.assertIn("100 pages", etats[-1][1])
+
+
+class TestEtatJamaisBloque(unittest.TestCase):
+    def test_exception_inattendue(self):
+        racine = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, racine, True)
+        travail = racine / "t"
+        travail.mkdir()
+        source = travail / "source.pdf"
+        source.write_bytes(pdf(1))
+        etats = []
+        for erreur in (KeyError("x"), subprocess.SubprocessError("y")):
+            with mock.patch("subprocess.run", side_effect=erreur), mock.patch("shutil.which", return_value=None):
+                travail.mkdir(exist_ok=True)
+                source.write_bytes(pdf(1))
+                convertir_diaporama(racine / "d", source, "a.pdf", lambda e, m: etats.append(e), None)
+            self.assertEqual(etats[-1], "erreur")
+
+    def test_limites_dans_la_commande(self):
+        racine = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, racine, True)
+        travail = racine / "t"
+        travail.mkdir()
+        source = travail / "source.pdf"
+        source.write_bytes(pdf(1))
+        vues = []
+        with mock.patch("subprocess.run", side_effect=lambda c, **kw: vues.append((c, kw))), \
+                mock.patch("shutil.which", return_value=None):
+            convertir_diaporama(racine / "d", source, "a.pdf", lambda e, m: None, None)
+        commande, kw = vues[0]
+        self.assertEqual(commande[:2], ["sh", "-c"])
+        self.assertIn("ulimit -f 20480", commande[2])
+        self.assertIn("ulimit -t 300", commande[2])
+        self.assertNotIn("preexec_fn", kw)
+
+    def test_oserror_au_depot_puis_nouveau_depot(self):
+        with ServeurTest(locaux=False) as s:
+            h = s.autoriser("secretariat")
+            entetes = {**h, "X-Nom-Fichier": "a.png", "Content-Type": "application/octet-stream"}
+            with mock.patch("patiento.http.controler_fichier", side_effect=OSError("disque")):
+                self.assertEqual(s.requete("POST", "/api/diaporama", PNG, entetes)[0], 400)
+            self.assertEqual(s.app.store.conversion["etat"], "erreur")
+            self.assertEqual(list(Path(s._dossier.name).glob("conversion-*")), [])
+            self.assertEqual(s.requete("POST", "/api/diaporama", PNG, entetes)[0], 202)
+            for _ in range(100):
+                if s.app.store.conversion["etat"] != "en_cours":
+                    break
+                time.sleep(0.1)
 
 
 @unittest.skipUnless(shutil.which("pdftoppm"), "pdftoppm absent")

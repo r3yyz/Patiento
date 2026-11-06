@@ -607,10 +607,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.erreur(400, "Envoi interrompu.")
         try:
             controler_fichier(source, ext)
-        except ValueError as exc:
+        except (ValueError, OSError) as exc:
+            message = str(exc) if isinstance(exc, ValueError) else "Fichier illisible."
             shutil.rmtree(travail, ignore_errors=True)
-            self.app.store.etat_conversion("erreur", str(exc))
-            return self.erreur(400, str(exc))
+            self.app.store.etat_conversion("erreur", message)
+            return self.erreur(400, message)
         threading.Thread(target=convertir_diaporama,
                          args=(self.app.slides_dir, source, Path(nom).name,
                                self.app.store.etat_conversion, self.app.store.fin_conversion),
