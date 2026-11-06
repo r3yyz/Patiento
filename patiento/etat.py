@@ -1,0 +1,372 @@
+"""État de l'application : configuration, appels en mémoire, voix facultative."""
+
+import io
+import json
+import os
+import re
+import threading
+import time
+import uuid
+import wave
+from datetime import date
+from pathlib import Path
+
+from .conversion import nettoyer_diapos
+
+CIVILITES = {"Mme": ("Madame", "attendue"), "M.": ("Monsieur", "attendu")}
+NOM_VALIDE = re.compile(r"^[A-Za-zÀ-ÖØ-öø-ÿŒœ' \-]{1,40}$")
+HEURE_VALIDE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+DEFAULT_CONFIG = {
+    "cabinet": "Maison de santé",
+    # Une salle = un cabinet de consultation, rattaché à un pôle. À adapter dans la page Contenus.
+    "salles": (
+        [{"salle": str(i), "pole": "Médecine", "praticien": ""} for i in range(1, 8)]      # 6 généralistes + 1 spécialiste
+        + [{"salle": str(i), "pole": "Dentaire", "praticien": ""} for i in range(8, 10)]
+        + [{"salle": str(i), "pole": "Kinésithérapie", "praticien": ""} for i in range(10, 12)]
+        + [{"salle": "12", "pole": "Infirmiers", "praticien": ""}]
+    ),
+    "messages": [],
+    "duree_appel": 25,        # secondes d'affichage plein écran par appel
+    "duree_diapo": 10,        # secondes par diapositive
+    "duree_historique": 5,    # minutes pendant lesquelles un appel reste listé
+    "horaires": {"debut": "08:00", "fin": "21:00"},
+    "diaporama": {"version": "", "fichiers": [], "source": "", "date": ""},
+}
+
+
+# --------------------------------------------------------------------------
+# Synthèse vocale (facultative)
+# --------------------------------------------------------------------------
+class Voix:
+    """Voix Piper chargée en mémoire ; l'audio n'est jamais écrit sur disque."""
+
+    def __init__(self, modele):
+        self.voice = None
+        self.lock = threading.Lock()
+        if not modele:
+            return
+        try:
+            from piper import PiperVoice  # type: ignore
+            self.voice = PiperVoice.load(modele)
+            print(f"Voix chargée : {Path(modele).name}", flush=True)
+        except Exception as exc:  # noqa: BLE001
+            print(f"Voix indisponible ({exc}) : la synthèse du navigateur sera utilisée.",
+                  flush=True)
+
+    @property
+    def active(self):
+        return self.voice is not None
+
+    def synthetiser(self, texte):
+        buf = io.BytesIO()
+        with self.lock, wave.open(buf, "wb") as wav:
+            if hasattr(self.voice, "synthesize_wav"):
+                self.voice.synthesize_wav(texte, wav)
+            else:  # anciennes versions de piper-tts
+                self.voice.synthesize(texte, wav)
+        return buf.getvalue()
+
+
+
+# --------------------------------------------------------------------------
+# État de l'application
+# --------------------------------------------------------------------------
+def charger_config(fichier):
+    config = json.loads(json.dumps(DEFAULT_CONFIG))
+    if fichier.exists():
+        try:
+            config.update(json.loads(fichier.read_text(encoding="utf-8")))
+        except (OSError, ValueError) as exc:
+            print(f"config.json illisible ({exc}), valeurs par défaut utilisées.", flush=True)
+    return config
+
+
+def normaliser_nom(nom):
+    nom = re.sub(r"\s+", " ", nom.replace("’", "'").strip())
+    if nom.islower() or nom.isupper():
+        nom = re.sub(r"[^\s\-']+", lambda m: m.group(0)[:1].upper() + m.group(0)[1:].lower(), nom)
+    return nom
+
+
+class Store:
+    def __init__(self, voix, data_dir):
+        self.data_dir = Path(data_dir)
+        self.config_file = self.data_dir / "config.json"
+        self.slides_dir = self.data_dir / "diapos"
+        self.cond = threading.Condition()
+        self.version = 0
+        self.config = charger_config(self.config_file)
+        self.voix = voix
+        self.attente = []        # appels en attente d'affichage
+        self.actuel = None       # appel affiché en plein écran
+        self.recents = []        # appels déjà affichés (plus récent en premier)
+        self.audio = {}          # cache audio par appel, en mémoire uniquement
+        self.conversion = {"etat": "inactif", "message": ""}
+
+    # -- utilitaires -------------------------------------------------------
+    def _change(self):
+        self.version += 1
+        self.cond.notify_all()
+
+    def _enregistrer(self):
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        tmp = self.config_file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.config, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, self.config_file)
+
+    def _salle(self, numero):
+        for s in self.config["salles"]:
+            if s["salle"] == numero:
+                return s
+        return None
+
+    def _appel_public(self, appel):
+        if appel is None:
+            return None
+        salle = self._salle(appel["salle"]) or {}
+        public = {k: appel[k] for k in ("id", "salle", "civilite", "nom", "precision",
+                                         "statut", "cree", "affiche_a", "passage")}
+        public["praticien"] = salle.get("praticien", "")
+        public["pole"] = salle.get("pole", "")
+        public["identite"] = appel["identite"]
+        public["phrase"] = appel["phrase"]
+        public["vocal"] = appel["vocal"]
+        if appel["statut"] == "affiche":
+            public["fin"] = appel["affiche_a"] + self.config["duree_appel"]
+        return public
+
+    def _trouver(self, appel_id):
+        if self.actuel and self.actuel["id"] == appel_id:
+            return self.actuel
+        for liste in (self.attente, self.recents):
+            for a in liste:
+                if a["id"] == appel_id:
+                    return a
+        return None
+
+    def etat_public(self):
+        d = self.config["diaporama"]
+        images = [f"/diapos/{d['version']}/{f}" for f in d.get("fichiers", [])] if d.get("version") else []
+        return {
+            "version": self.version,
+            "maintenant": time.time(),
+            "cabinet": self.config["cabinet"],
+            "salles": self.config["salles"],
+            "messages": self.config["messages"],
+            "duree_appel": self.config["duree_appel"],
+            "duree_diapo": self.config["duree_diapo"],
+            "duree_historique": self.config["duree_historique"],
+            "horaires": self.config["horaires"],
+            "diaporama": {"version": d.get("version", ""), "images": images,
+                          "source": d.get("source", ""), "date": d.get("date", "")},
+            "conversion": self.conversion,
+            "actuel": self._appel_public(self.actuel),
+            "attente": [self._appel_public(a) for a in self.attente],
+            "recents": [self._appel_public(a) for a in self.recents],
+            "voix_serveur": self.voix.active,
+        }
+
+    # -- boucle de planification ---------------------------------------------
+    def boucle(self):
+        while True:
+            time.sleep(0.5)
+            with self.cond:
+                maintenant = time.time()
+                change = False
+                if self.actuel and maintenant - self.actuel["affiche_a"] >= self.config["duree_appel"]:
+                    self.actuel["statut"] = "termine"
+                    self.recents.insert(0, self.actuel)
+                    self.actuel = None
+                    change = True
+                if self.actuel is None and self.attente:
+                    appel = self.attente.pop(0)
+                    appel["statut"] = "affiche"
+                    appel["affiche_a"] = maintenant
+                    appel["passage"] += 1
+                    self.actuel = appel
+                    change = True
+                limite = maintenant - self.config["duree_historique"] * 60
+                garder = [a for a in self.recents if a["affiche_a"] >= limite]
+                if len(garder) != len(self.recents):
+                    for a in self.recents:
+                        if a not in garder:
+                            self.audio.pop(a["id"], None)
+                    self.recents = garder
+                    change = True
+                if change:
+                    self._change()
+
+    # -- actions des praticiens ----------------------------------------------
+    def appeler(self, salle, civilite, nom, precision):
+        salle = str(salle).strip()
+        nom = normaliser_nom(str(nom))
+        precision = re.sub(r"[^A-Za-zÀ-ÖØ-öø-ÿ]", "", str(precision or ""))[:1].upper()
+        if civilite not in CIVILITES:
+            raise ValueError("Choisissez M. ou Mme.")
+        if not NOM_VALIDE.match(nom):
+            raise ValueError("Nom invalide (lettres, espaces, tirets et apostrophes, 40 caractères maximum).")
+        with self.cond:
+            if self._salle(salle) is None:
+                raise ValueError("Salle inconnue.")
+            meme = lambda a: a and (a["salle"], a["nom"], a["civilite"], a["precision"]) == (salle, nom, civilite, precision)
+            for a in self.attente:
+                if meme(a):  # déjà dans la file : rien à ajouter
+                    return self._appel_public(a)
+            if meme(self.actuel):  # déjà à l'écran : on rejoue l'annonce au lieu de le remettre dans la file
+                self.actuel["affiche_a"] = time.time()
+                self.actuel["passage"] += 1
+                self._change()
+                return self._appel_public(self.actuel)
+            identite = f"{civilite} {nom}" + (f" {precision}." if precision else "")
+            mot, accord = CIVILITES[civilite]
+            appel = {
+                "id": uuid.uuid4().hex[:12],
+                "salle": salle,
+                "civilite": civilite,
+                "nom": nom,
+                "precision": precision,
+                "identite": identite,
+                "phrase": f"{identite} est {accord} en salle {salle}",
+                "vocal": f"{mot} {nom} est {accord} en salle {salle}.",
+                "statut": "attente",
+                "cree": time.time(),
+                "affiche_a": 0,
+                "passage": 0,
+            }
+            self.attente.append(appel)
+            self._change()
+            public = self._appel_public(appel)
+        if self.voix.active:
+            threading.Thread(target=self.audio_appel, args=(appel["id"],), daemon=True).start()
+        return public
+
+    def rappeler(self, appel_id):
+        with self.cond:
+            appel = self._trouver(appel_id)
+            if appel is None:
+                raise KeyError("Appel introuvable.")
+            if appel["statut"] == "affiche":
+                appel["affiche_a"] = time.time()
+                appel["passage"] += 1
+            elif appel["statut"] == "termine":
+                self.recents.remove(appel)
+                appel["statut"] = "attente"
+                self.attente.append(appel)
+            self._change()
+            return self._appel_public(appel)
+
+    def annuler(self, appel_id):
+        with self.cond:
+            appel = self._trouver(appel_id)
+            if appel is None:
+                raise KeyError("Appel introuvable.")
+            if appel is self.actuel:
+                self.actuel = None
+            elif appel in self.attente:
+                self.attente.remove(appel)
+            else:
+                self.recents.remove(appel)
+            self.audio.pop(appel_id, None)
+            self._change()
+
+    def audio_appel(self, appel_id):
+        with self.cond:
+            appel = self._trouver(appel_id)
+            if appel is None or not self.voix.active:
+                return None
+            if appel_id in self.audio:
+                return self.audio[appel_id]
+            texte = appel["vocal"]
+        donnees = self.voix.synthetiser(texte)
+        with self.cond:
+            if self._trouver(appel_id) is not None:
+                self.audio[appel_id] = donnees
+        return donnees
+
+    # -- contenus et réglages -------------------------------------------------
+    def ajouter_message(self, texte, jusqu_au):
+        texte = re.sub(r"\s+", " ", str(texte)).strip()
+        if not 1 <= len(texte) <= 200:
+            raise ValueError("Le message doit faire entre 1 et 200 caractères.")
+        jusqu_au = str(jusqu_au or "").strip()
+        if jusqu_au:
+            try:
+                date.fromisoformat(jusqu_au)
+            except ValueError:
+                raise ValueError("Date de fin invalide (format AAAA-MM-JJ).") from None
+        with self.cond:
+            aujourdhui = date.today().isoformat()
+            self.config["messages"] = [m for m in self.config["messages"]
+                                       if not m.get("jusqu_au") or m["jusqu_au"] >= aujourdhui]
+            self.config["messages"].append({"id": uuid.uuid4().hex[:8], "texte": texte,
+                                            "jusqu_au": jusqu_au})
+            self._enregistrer()
+            self._change()
+
+    def supprimer_message(self, message_id):
+        with self.cond:
+            self.config["messages"] = [m for m in self.config["messages"] if m["id"] != message_id]
+            self._enregistrer()
+            self._change()
+
+    def definir_salles(self, salles):
+        propres, vues = [], set()
+        for s in salles:
+            numero = re.sub(r"\s+", " ", str(s.get("salle", ""))).strip()[:10]
+            praticien = re.sub(r"\s+", " ", str(s.get("praticien", ""))).strip()[:60]
+            pole = re.sub(r"\s+", " ", str(s.get("pole", ""))).strip()[:40]
+            if not numero:
+                continue
+            if numero in vues:
+                raise ValueError(f"La salle « {numero} » apparaît deux fois.")
+            vues.add(numero)
+            propres.append({"salle": numero, "pole": pole, "praticien": praticien})
+        if not propres:
+            raise ValueError("Il faut au moins une salle.")
+        with self.cond:
+            self.config["salles"] = propres
+            self._enregistrer()
+            self._change()
+
+    def definir_reglages(self, donnees):
+        with self.cond:
+            c = self.config
+            if "cabinet" in donnees:
+                c["cabinet"] = re.sub(r"\s+", " ", str(donnees["cabinet"])).strip()[:80]
+            for cle, mini, maxi in (("duree_appel", 5, 120), ("duree_diapo", 3, 120),
+                                    ("duree_historique", 1, 30)):
+                if cle in donnees:
+                    try:
+                        c[cle] = max(mini, min(maxi, int(donnees[cle])))
+                    except (TypeError, ValueError):
+                        raise ValueError("Les durées doivent être des nombres entiers.") from None
+            if "horaires" in donnees:
+                debut = str(donnees["horaires"].get("debut", ""))
+                fin = str(donnees["horaires"].get("fin", ""))
+                if not (HEURE_VALIDE.match(debut) and HEURE_VALIDE.match(fin)):
+                    raise ValueError("Horaires invalides (format HH:MM).")
+                c["horaires"] = {"debut": debut, "fin": fin}
+            self._enregistrer()
+            self._change()
+
+    def supprimer_diaporama(self):
+        with self.cond:
+            self.config["diaporama"] = dict(DEFAULT_CONFIG["diaporama"])
+            self._enregistrer()
+            self._change()
+        nettoyer_diapos(self.slides_dir, garder="")
+
+    def etat_conversion(self, etat, message):
+        with self.cond:
+            self.conversion = {"etat": etat, "message": message}
+            self._change()
+
+    def fin_conversion(self, version, fichiers, nom_origine):
+        with self.cond:
+            self.config["diaporama"] = {"version": version, "fichiers": fichiers,
+                                        "source": nom_origine,
+                                        "date": time.strftime("%d/%m/%Y à %H:%M")}
+            self._enregistrer()
+            self.conversion = {"etat": "ok", "message": f"{len(fichiers)} diapositive(s) en ligne."}
+            self._change()
