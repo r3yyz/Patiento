@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Allume ou éteint la TV de la salle d'attente : patiento-tv on|off
+#
+# 1. HDMI-CEC (cec-ctl, paquet v4l-utils) si la machine en a un ;
+# 2. sinon, coupe ou rétablit la sortie vidéo HDMI (écran noir, TV en « pas de signal »).
+# Code de sortie 0 si l'une des méthodes a réussi, 1 sinon (message sur la sortie d'erreur).
+set -u
+
+action="${1:-}"
+case "$action" in on|off) ;; *) echo "Usage : patiento-tv on|off" >&2; exit 2 ;; esac
+
+erreurs=""
+if command -v cec-ctl >/dev/null; then
+  for dev in /dev/cec*; do
+    [[ -e "$dev" ]] || continue
+    if cec-ctl -d "$dev" --playback >/dev/null 2>&1; then
+      if [[ "$action" == on ]]; then cmd=--image-view-on; else cmd=--standby; fi
+      if cec-ctl -d "$dev" --to 0 "$cmd" >/dev/null 2>&1; then
+        echo "TV ($action) par HDMI-CEC sur $dev."; exit 0
+      fi
+    fi
+    erreurs="$erreurs CEC:$dev"
+  done
+fi
+
+# Repli : forcer la déconnexion de la sortie HDMI (le noyau la rétablit avec « detect »).
+if [[ "$action" == on ]]; then etat=detect; else etat=off; fi
+fait=0
+for f in /sys/class/drm/card*-HDMI-*/status; do
+  [[ -w "$f" ]] || continue
+  echo "$etat" > "$f" 2>/dev/null && fait=1
+done
+if [[ $fait -eq 1 ]]; then echo "Sortie vidéo HDMI : $etat."; exit 0; fi
+
+echo "Impossible de piloter la TV : ni HDMI-CEC (cec-ctl, v4l-utils) ni sortie HDMI modifiable.${erreurs:+ Échecs :$erreurs}" >&2
+exit 1

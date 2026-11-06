@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Certificats HTTPS de Patiento : une autorité locale (10 ans) et le certificat du Pi (825 jours).
+# Certificats HTTPS de Patiento : une autorité locale (10 ans) et le certificat de la machine (825 jours).
 #
 #   certificats.sh <dossier> <utilisateur du service> [--redemarrer]
 #
 # Lancé par install.sh, puis chaque mois par le minuteur patiento-certificats.timer.
 # Si le dossier contient un fichier « fourni », le certificat vient de l'établissement : rien n'est généré.
 # L'autorité n'est créée qu'une fois : les postes qui lui font confiance n'ont rien à refaire.
-# Le certificat du Pi est refait s'il expire dans moins de 60 jours ou si l'IP ou le nom du Pi change.
+# Le certificat de la machine est refait s'il expire dans moins de 60 jours ou si l'IP ou le nom de la machine change.
 set -euo pipefail
 
 DOSSIER="$1"
@@ -38,7 +38,7 @@ if [[ ! -s ca.key || ! -s ca.crt ]]; then
     -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
     -addext "keyUsage=critical,keyCertSign,cRLSign" 2>/dev/null
   chmod 600 ca.key; chmod 644 ca.crt
-  rm -f serveur.crt   # nouvelle autorité : refaire le certificat du Pi
+  rm -f serveur.crt   # nouvelle autorité : refaire le certificat de la machine
 fi
 
 a_refaire=0
@@ -47,7 +47,7 @@ a_refaire=0
 [[ $a_refaire -eq 0 && "$(cat serveur.san 2>/dev/null)" != "$SAN" ]] && a_refaire=1
 
 if [[ $a_refaire -eq 1 ]]; then
-  echo "Création du certificat du Pi ($SAN)"
+  echo "Création du certificat de la machine ($SAN)"
   openssl req -utf8 -newkey rsa:2048 -nodes -sha256 -keyout serveur.key -out serveur.csr \
     -subj "/CN=$NOM" 2>/dev/null
   printf '%s\n' "basicConstraints=critical,CA:FALSE" "keyUsage=critical,digitalSignature,keyEncipherment" \

@@ -1,72 +1,119 @@
 #!/usr/bin/env bash
-# Installation de Patiento sur un Raspberry Pi (Raspberry Pi OS Bookworm ou Trixie, avec bureau).
+# Installation de Patiento sur Debian 12 ou 13, Ubuntu (Chromium hors snap) ou Raspberry Pi OS.
 #
-#   sudo ./installer/install.sh                  installation standard
-#   sudo ./installer/install.sh --avec-voix      + voix française de qualité (Piper, hors ligne)
-#   sudo ./installer/install.sh --certificat serveur.crt --cle serveur.key
-#                                                certificat HTTPS fourni par l'établissement
-#                                                (sinon : autorité locale générée automatiquement)
+#   sudo ./installer/install.sh [options]
+#     --avec-voix              voix française de qualité (Piper, hors ligne, versions verrouillées)
+#     --certificat X --cle Y   certificat HTTPS fourni par l'établissement
+#                              (sinon : autorité locale générée automatiquement)
+#     --reseau CIDR            n'accepter les ports 80 et 443 que depuis ce réseau (ex. 192.168.1.0/24)
+#     --garder-swap            ne pas désactiver le swap disque (sinon : zram)
 #
-# Relancer le script met à jour l'application sans toucher aux données
-# (configuration, diaporama, certificats) ni à la voix Piper déjà installée.
+# Relancer le script met à jour l'application sans toucher aux données (configuration,
+# diaporama, certificats, postes autorisés) ni à la voix Piper déjà installée.
 set -euo pipefail
+
+ETAPE="démarrage"
+trap 'echo "Échec de l'"'"'installation à l'"'"'étape « $ETAPE » (ligne $LINENO). Corrigez la cause puis relancez : le script peut être relancé sans risque." >&2' ERR
+etape() { ETAPE="$1"; echo "==> $1"; }
+arret() { echo "$1" >&2; trap - ERR; exit 1; }
 
 APP_SRC="$(cd "$(dirname "$0")/.." && pwd)"
 APP_DIR=/opt/patiento
 DATA_DIR=/var/lib/patiento
 SVC_USER=appel
+ECRAN_USER=patiento-ecran
 PORT="${APPEL_PORT:-80}"
-KIOSK_USER="${SUDO_USER:-}"
 AVEC_VOIX=0
+GARDER_SWAP=0
 CERTIFICAT=""
 CLE=""
+RESEAU=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --avec-voix) AVEC_VOIX=1 ;;
+    --garder-swap) GARDER_SWAP=1 ;;
     --certificat) CERTIFICAT="${2:-}"; shift ;;
     --cle) CLE="${2:-}"; shift ;;
-    *) echo "Option inconnue : $1" >&2; exit 1 ;;
+    --reseau) RESEAU="${2:-}"; shift ;;
+    *) arret "Option inconnue : $1" ;;
   esac
   shift
 done
+[[ $EUID -eq 0 ]] || arret "À lancer avec sudo."
+
 if [[ -n "$CERTIFICAT$CLE" ]]; then
-  [[ -s "$CERTIFICAT" && -s "$CLE" ]] || { echo "--certificat et --cle doivent désigner deux fichiers existants." >&2; exit 1; }
+  [[ -s "$CERTIFICAT" && -s "$CLE" ]] || arret "--certificat et --cle doivent désigner deux fichiers existants."
   if [[ "$(openssl x509 -in "$CERTIFICAT" -noout -pubkey 2>/dev/null)" != "$(openssl pkey -in "$CLE" -pubout 2>/dev/null)" ]]; then
-    echo "Le certificat et la clé ne correspondent pas (ou un des fichiers est illisible)." >&2; exit 1
+    arret "Le certificat et la clé ne correspondent pas (ou un des fichiers est illisible)."
   fi
 fi
-VOIX_NOM=fr_FR-siwis-medium
-VOIX_URL="https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/siwis/medium"
-
-if [[ $EUID -ne 0 ]]; then echo "À lancer avec sudo." >&2; exit 1; fi
-if [[ -z "$KIOSK_USER" || "$KIOSK_USER" == root ]]; then
-  echo "Lancer avec sudo depuis le compte qui ouvre la session du bureau (ex. : pi)." >&2; exit 1
+if [[ -n "$RESEAU" ]]; then
+  python3 -c 'import ipaddress,sys; ipaddress.ip_network(sys.argv[1])' "$RESEAU" 2>/dev/null \
+    || arret "--reseau attend un réseau au format CIDR (ex. 192.168.1.0/24)."
 fi
-KIOSK_HOME="$(getent passwd "$KIOSK_USER" | cut -d: -f6)"
 
-echo "==> Paquets système"
+# Voix Piper : modèle sur une révision fixe, empreintes contrôlées avant usage.
+VOIX_NOM=fr_FR-siwis-medium
+VOIX_REV=e7229f7d33a10e145e109b886d661984201ac3c4
+VOIX_URL="https://huggingface.co/rhasspy/piper-voices/resolve/$VOIX_REV/fr/fr_FR/siwis/medium"
+VOIX_SHA_ONNX=641d1ab097da2b81128c076810edb052b385decc8be3381814802a64a73baf99
+VOIX_SHA_JSON=39479916c2db192b5ac9764daddd0c744d83e023ad890c6976c0633ae4df8959
+
+etape "Détection du système"
+[[ -r /etc/os-release ]] || arret "Système non reconnu (/etc/os-release absent). Systèmes pris en charge : Raspberry Pi OS, Debian, Ubuntu."
+. /etc/os-release
+case "${ID:-}" in
+  debian|raspbian|ubuntu) ;;
+  *) arret "Système non pris en charge : ${PRETTY_NAME:-inconnu}. Systèmes pris en charge : Raspberry Pi OS, Debian, Ubuntu." ;;
+esac
+echo "Système : ${PRETTY_NAME:-$ID}"
+# Chromium en snap : confinement incompatible avec un compte de service sans session (explication ci-dessous).
+if snap list chromium >/dev/null 2>&1; then CHROMIUM_SNAP=1; else CHROMIUM_SNAP=0; fi
+if [[ "$ID" == ubuntu && $CHROMIUM_SNAP -eq 0 ]] && ! dpkg -s chromium >/dev/null 2>&1; then CHROMIUM_SNAP=1; fi
+if [[ $CHROMIUM_SNAP -eq 1 ]]; then
+  arret "Chromium n'est fourni qu'en snap sur ce système. Le snap ne fonctionne pas pour le compte de l'écran
+(session sans bureau, confinement AppArmor). Installer un Chromium en paquet .deb (dépôt Debian ou PPA)
+ou utiliser Debian ou Raspberry Pi OS, puis relancer."
+fi
+ARCH="$(dpkg --print-architecture)"
+
+etape "Paquets système"
 apt-get update
-apt-get install -y python3 python3-venv curl openssl poppler-utils bubblewrap
-command -v chromium >/dev/null || command -v chromium-browser >/dev/null || \
-  apt-get install -y chromium || apt-get install -y chromium-browser
+apt-get install -y python3 python3-venv curl openssl poppler-utils bubblewrap cage nftables \
+  unattended-upgrades v4l-utils
+command -v chromium >/dev/null || apt-get install -y chromium || apt-get install -y chromium-browser
+CHROMIUM="$(command -v chromium || command -v chromium-browser || true)"
+[[ -n "$CHROMIUM" ]] || arret "Chromium est introuvable après installation."
+if [[ "$(readlink -f "$CHROMIUM")" == /snap/* ]] || head -c 4096 "$CHROMIUM" | grep -q snap; then
+  arret "Le Chromium installé est un snap (voir plus haut) : installer un paquet .deb puis relancer."
+fi
+python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' || arret "Python 3.9 ou plus récent est requis."
 
-echo "==> Application"
+etape "Application"
 id -u "$SVC_USER" >/dev/null 2>&1 || \
   useradd --system --home-dir "$DATA_DIR" --shell /usr/sbin/nologin "$SVC_USER"
 install -d -o "$SVC_USER" -g "$SVC_USER" -m 750 "$DATA_DIR"
 install -d "$APP_DIR"
-rm -rf "$APP_DIR/static"
-cp -r "$APP_SRC/server.py" "$APP_SRC/static" "$APP_DIR/"
+rm -rf "$APP_DIR/static" "$APP_DIR/patiento"
+cp -r "$APP_SRC/server.py" "$APP_SRC/patiento" "$APP_SRC/static" "$APP_DIR/"
+find "$APP_DIR" -name __pycache__ -prune -exec rm -rf {} +
 
 PYTHON=/usr/bin/python3
 ENV_VOIX=""
 if [[ $AVEC_VOIX -eq 1 ]]; then
-  echo "==> Voix française (Piper)"
+  etape "Voix française (Piper)"
+  case "$ARCH" in amd64|arm64) ;; *) arret "Voix Piper : architecture $ARCH non prise en charge (amd64 et arm64)." ;; esac
   [[ -d "$APP_DIR/venv" ]] || python3 -m venv "$APP_DIR/venv"
-  "$APP_DIR/venv/bin/pip" install --upgrade piper-tts
+  "$APP_DIR/venv/bin/pip" install --require-hashes -r "$APP_SRC/installer/piper-$ARCH.txt"
   install -d "$APP_DIR/voix"
-  for f in "$VOIX_NOM.onnx" "$VOIX_NOM.onnx.json"; do
-    [[ -s "$APP_DIR/voix/$f" ]] || curl -fL -o "$APP_DIR/voix/$f" "$VOIX_URL/$f"
+  for f in "$VOIX_NOM.onnx:$VOIX_SHA_ONNX" "$VOIX_NOM.onnx.json:$VOIX_SHA_JSON"; do
+    nom="${f%%:*}"; sha="${f##*:}"
+    if [[ ! -s "$APP_DIR/voix/$nom" ]]; then
+      curl -fL -o "$APP_DIR/voix/$nom.part" "$VOIX_URL/$nom"
+      echo "$sha  $APP_DIR/voix/$nom.part" | sha256sum -c - \
+        || { rm -f "$APP_DIR/voix/$nom.part"; arret "Empreinte du modèle de voix $nom incorrecte : fichier refusé."; }
+      mv "$APP_DIR/voix/$nom.part" "$APP_DIR/voix/$nom"
+    fi
   done
 fi
 # Voix installée (maintenant ou lors d'une installation précédente) : on la garde, même sans --avec-voix.
@@ -76,7 +123,7 @@ if [[ -x "$APP_DIR/venv/bin/python" && -s "$APP_DIR/voix/$VOIX_NOM.onnx" ]]; the
   echo "Voix Piper : $VOIX_NOM"
 fi
 
-echo "==> Certificats HTTPS"
+etape "Certificats HTTPS"
 install -m 755 "$APP_SRC/installer/certificats.sh" /usr/local/sbin/patiento-certificats
 if [[ -n "$CERTIFICAT" ]]; then
   # Certificat de l'établissement : il remplace l'autorité locale, plus rien à installer sur les postes.
@@ -88,15 +135,15 @@ if [[ -n "$CERTIFICAT" ]]; then
   openssl x509 -in "$DATA_DIR/tls/serveur.crt" -noout -subject -enddate
 fi
 /usr/local/sbin/patiento-certificats "$DATA_DIR/tls" "$SVC_USER"
-cat > /etc/systemd/system/patiento-certificats.service <<EOF
+cat > /etc/systemd/system/patiento-certificats.service <<UNIT
 [Unit]
 Description=Renouvellement du certificat HTTPS de Patiento
 
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/patiento-certificats $DATA_DIR/tls $SVC_USER --redemarrer
-EOF
-cat > /etc/systemd/system/patiento-certificats.timer <<EOF
+UNIT
+cat > /etc/systemd/system/patiento-certificats.timer <<UNIT
 [Unit]
 Description=Vérification mensuelle du certificat HTTPS de Patiento
 
@@ -106,12 +153,16 @@ Persistent=true
 
 [Install]
 WantedBy=timers.target
-EOF
+UNIT
 
-echo "==> Service"
-cat > /etc/systemd/system/patiento.service <<EOF
+etape "Service"
+# Écarts au durcissement de base, nécessaires à bubblewrap (conversion isolée) :
+#  - @mount, pivot_root, unshare, setns, capset : création du bac à sable (espaces de noms) ;
+#  - AF_NETLINK : bwrap --unshare-net configure l'interface locale du nouvel espace réseau.
+# Pas de RestrictNamespaces ni de PrivateUsers : ils empêcheraient bwrap de créer ses espaces de noms.
+cat > /etc/systemd/system/patiento.service <<UNIT
 [Unit]
-Description=Patiento (écran de salle d'attente)
+Description=Patiento (appel des patients en salle d'attente)
 After=network-online.target
 Wants=network-online.target
 
@@ -131,43 +182,185 @@ ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 ReadWritePaths=$DATA_DIR
+MemoryMax=2G
+SystemCallArchitectures=native
+SystemCallFilter=@system-service @mount
+SystemCallFilter=pivot_root unshare setns capset
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+LimitCORE=0
+UMask=0027
 
 [Install]
 WantedBy=multi-user.target
-EOF
+UNIT
+cat > /usr/local/sbin/patiento-admin <<SCRIPT
+#!/bin/sh
+# Affiche un code administrateur à usage unique (15 min), créé sous l'utilisateur du service.
+exec runuser -u $SVC_USER -- env APPEL_DATA=$DATA_DIR $PYTHON $APP_DIR/server.py --code-admin
+SCRIPT
+chmod 755 /usr/local/sbin/patiento-admin
 systemctl daemon-reload
 systemctl enable patiento
 systemctl enable --now patiento-certificats.timer
 systemctl restart patiento
 
-echo "==> Écran en mode kiosque"
-cat > /usr/local/bin/appel-kiosque <<EOF
-#!/bin/sh
-URL="http://localhost:$PORT/ecran"
-until curl -fs -o /dev/null "\$URL"; do sleep 2; done
-NAVIGATEUR=\$(command -v chromium || command -v chromium-browser)
-exec "\$NAVIGATEUR" --kiosk --noerrdialogs --disable-infobars --no-first-run \\
-  --disable-session-crashed-bubble --disable-features=Translate --password-store=basic \\
-  --autoplay-policy=no-user-gesture-required --check-for-update-interval=31536000 "\$URL"
-EOF
-chmod 755 /usr/local/bin/appel-kiosque
-install -d -o "$KIOSK_USER" -g "$KIOSK_USER" "$KIOSK_HOME/.config/autostart"
-cat > "$KIOSK_HOME/.config/autostart/appel-kiosque.desktop" <<EOF
-[Desktop Entry]
-Type=Application
-Name=Écran salle d'attente
-Exec=/usr/local/bin/appel-kiosque
-X-GNOME-Autostart-enabled=true
-EOF
-chown "$KIOSK_USER:" "$KIOSK_HOME/.config/autostart/appel-kiosque.desktop"
+etape "Écran en mode kiosque"
+id -u "$ECRAN_USER" >/dev/null 2>&1 || \
+  useradd --system --create-home --home-dir "/var/lib/$ECRAN_USER" --shell /usr/sbin/nologin "$ECRAN_USER"
+for g in audio video render; do  # groupe absent sur certains systèmes : ignoré
+  getent group "$g" >/dev/null && usermod -aG "$g" "$ECRAN_USER" || true
+done
+# Anciennes installations : démarrage par le bureau remplacé par ce service.
+rm -f /usr/local/bin/appel-kiosque /home/*/.config/autostart/appel-kiosque.desktop /root/.config/autostart/appel-kiosque.desktop
+[[ -n "${SUDO_USER:-}" ]] && rm -f "$(getent passwd "$SUDO_USER" | cut -d: -f6)/.config/autostart/appel-kiosque.desktop"
+cat > /etc/systemd/system/patiento-kiosque.service <<UNIT
+[Unit]
+Description=Patiento : écran de la salle d'attente (Chromium sous cage)
+After=systemd-user-sessions.service patiento.service plymouth-quit-wait.service
+Wants=patiento.service
+Conflicts=getty@tty7.service
+After=getty@tty7.service
 
-if command -v raspi-config >/dev/null; then
-  raspi-config nonint do_boot_behaviour B4 || true   # ouverture automatique du bureau
-  raspi-config nonint do_blanking 1 || true          # pas de mise en veille de l'écran
+[Service]
+User=$ECRAN_USER
+PAMName=login
+TTYPath=/dev/tty7
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+Environment=WLR_LIBINPUT_NO_DEVICES=1
+ExecStartPre=/bin/sh -c 'until curl -fs -o /dev/null http://localhost:$PORT/ecran; do sleep 2; done'
+ExecStart=/usr/bin/cage -s -- $CHROMIUM --kiosk --ozone-platform=wayland --noerrdialogs --disable-infobars \\
+  --no-first-run --disable-session-crashed-bubble --disable-features=Translate --password-store=basic \\
+  --autoplay-policy=no-user-gesture-required --check-for-update-interval=31536000 \\
+  --user-data-dir=/var/lib/$ECRAN_USER/profil http://localhost:$PORT/ecran
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=graphical.target multi-user.target
+UNIT
+systemctl set-default multi-user.target
+systemctl daemon-reload
+systemctl enable patiento-kiosque
+
+etape "Allumage et extinction de la TV"
+install -m 755 "$APP_SRC/installer/patiento-tv" /usr/local/sbin/patiento-tv
+cat > /etc/systemd/system/patiento-tv@.service <<UNIT
+[Unit]
+Description=Patiento : TV (%i)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/patiento-tv %i
+UNIT
+# Horaires par défaut de l'écran (8 h - 21 h, tous les jours) : à adapter avec « systemctl edit --full patiento-tv-on.timer ».
+for p in "on:08:00" "off:21:00"; do
+  sens="${p%%:*}"; heure="${p#*:}"
+  cat > "/etc/systemd/system/patiento-tv-$sens.timer" <<UNIT
+[Unit]
+Description=Patiento : TV, $sens à $heure
+
+[Timer]
+OnCalendar=*-*-* $heure:00
+Unit=patiento-tv@$sens.service
+
+[Install]
+WantedBy=timers.target
+UNIT
+done
+systemctl daemon-reload
+systemctl enable --now patiento-tv-on.timer patiento-tv-off.timer
+
+etape "Mises à jour de sécurité automatiques"
+cat > /etc/apt/apt.conf.d/20auto-upgrades <<'CONF'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+CONF
+
+etape "Swap"
+if [[ $GARDER_SWAP -eq 0 ]]; then
+  # Le swap disque pourrait écrire de la mémoire (donc des noms de patients) sur la carte ou le disque.
+  apt-get install -y zram-tools
+  swapoff -a || true
+  sed -i -E 's/^([^#].*[[:space:]]swap[[:space:]].*)$/#\1/' /etc/fstab
+  if [[ -f /etc/dphys-swapfile ]]; then
+    systemctl disable --now dphys-swapfile 2>/dev/null || true
+    sed -i 's/^CONF_SWAPSIZE=.*/CONF_SWAPSIZE=0/' /etc/dphys-swapfile
+  fi
+  systemctl enable --now zramswap 2>/dev/null || systemctl enable --now zramswap.service || true
+else
+  echo "Swap disque conservé (--garder-swap)."
 fi
 
+etape "Pare-feu"
+# Table « inet patiento » seule : /etc/nftables.conf et les autres règles ne sont pas touchés.
+SSH_PORT=""
+if systemctl is-active --quiet ssh 2>/dev/null || systemctl is-active --quiet sshd 2>/dev/null; then
+  SSH_PORT="$(sshd -T 2>/dev/null | awk '$1 == "port" {print $2}' | sort -u | tr '\n' ',' | sed 's/,$//')"
+  [[ -n "$SSH_PORT" ]] || arret "SSH est actif mais son port est introuvable (sshd -T) : le pare-feu n'est pas installé, pour ne pas couper l'accès."
+fi
+FILTRE_RESEAU=""
+if [[ -n "$RESEAU" ]]; then
+  if [[ "$RESEAU" == *:* ]]; then FILTRE_RESEAU="ip6 saddr $RESEAU"; else FILTRE_RESEAU="ip saddr $RESEAU"; fi
+fi
+install -d -m 755 /etc/patiento
+{
+  echo "# Généré par install.sh : table propre à Patiento."
+  echo "add table inet patiento"
+  echo "delete table inet patiento"
+  echo "table inet patiento {"
+  echo "  chain entree {"
+  echo "    type filter hook input priority 0; policy drop;"
+  echo "    iif lo accept"
+  echo "    ct state established,related accept"
+  echo "    ct state invalid drop"
+  echo "    ip protocol icmp accept"
+  echo "    meta l4proto ipv6-icmp accept"
+  echo "    udp dport 68 accept"
+  echo "    udp dport 546 accept"
+  [[ -n "$SSH_PORT" ]] && echo "    tcp dport { $SSH_PORT } accept"
+  echo "    $FILTRE_RESEAU tcp dport { 80, 443 } accept"
+  echo "  }"
+  echo "}"
+} > /etc/patiento/pare-feu.nft
+nft -c -f /etc/patiento/pare-feu.nft
+cat > /etc/systemd/system/patiento-parefeu.service <<'UNIT'
+[Unit]
+Description=Patiento : pare-feu (table nftables propre)
+Wants=network-pre.target
+Before=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/patiento/pare-feu.nft
+ExecStop=-/usr/sbin/nft delete table inet patiento
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable patiento-parefeu
+systemctl restart patiento-parefeu
+
+etape "Contrôle de l'isolation des conversions"
+if ! runuser -u "$SVC_USER" -- bwrap --unshare-net --unshare-pid --ro-bind /usr /usr --proc /proc --dev /dev true 2>/dev/null; then
+  echo "ATTENTION : bubblewrap ne démarre pas pour l'utilisateur du service (espaces de noms utilisateur interdits ?)." >&2
+  echo "  La conversion des diaporamas sera refusée tant que ce n'est pas corrigé." >&2
+fi
+
+etape "Premier administrateur"
 IP="$(hostname -I | awk '{print $1}')"
 SUFFIXE=""; [[ "$PORT" != 80 ]] && SUFFIXE=":$PORT"
+CODE=""
+if ! grep -qs '"role": *"admin"' "$DATA_DIR/postes.json"; then
+  CODE="$(/usr/local/sbin/patiento-admin)"
+fi
+
 echo
 echo "Installation terminée."
 echo "  Accueil   : https://$IP/"
@@ -182,4 +375,12 @@ if [[ -f "$DATA_DIR/tls/ca.crt" ]]; then
 else
   echo "Certificat fourni par l'établissement : rien à installer sur les postes qui font confiance à son autorité."
 fi
-echo "Redémarrez le Raspberry Pi (sudo reboot) pour lancer l'écran en plein écran."
+if [[ -n "$CODE" ]]; then
+  echo
+  echo "Premier administrateur : ouvrir https://$IP/autoriser et saisir ce code (valable 15 minutes) :"
+  echo "  $CODE"
+else
+  echo "Nouveau code administrateur à tout moment : sudo patiento-admin"
+fi
+echo "TV : horaires par défaut 8 h - 21 h (minuteurs patiento-tv-on et patiento-tv-off) ; commande : sudo patiento-tv on|off"
+echo "Redémarrez la machine (sudo reboot) pour lancer l'écran en plein écran."
