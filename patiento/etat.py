@@ -6,6 +6,7 @@ import os
 import re
 import threading
 import time
+import unicodedata
 import uuid
 import wave
 from datetime import date
@@ -14,7 +15,11 @@ from pathlib import Path
 from .conversion import nettoyer_diapos
 
 CIVILITES = {"Mme": ("Madame", "attendue"), "M.": ("Monsieur", "attendu")}
-NOM_VALIDE = re.compile(r"^[A-Za-zÀ-ÖØ-öø-ÿŒœ' \-]{1,40}$")
+NOM_VALIDE = re.compile(r"^[^\W\d_](?:[^\W\d_]|[ '’.\-]){0,39}$")
+NUMERO_VALIDE = re.compile(r"^[0-9A-Za-z-]{1,10}$")
+FORMATS_APPEL = ("civilite_nom", "initiale_nom", "numero")
+MAX_ATTENTE = 20
+DELAI_DOUBLON = 10   # secondes : un même appel renvoyé juste après son passage est ignoré
 HEURE_VALIDE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 DEFAULT_CONFIG = {
@@ -82,10 +87,35 @@ def charger_config(fichier):
     return config
 
 
+def composer_appel(format_appel, civilite, nom, precision, numero, prononciation, salle=""):
+    """Textes d'un appel : identite (listes), phrase (écran), suite (après l'identité), vocal_complet."""
+    if format_appel == "numero":
+        if not NUMERO_VALIDE.match(numero):
+            raise ValueError("Numéro invalide (10 caractères maximum : chiffres, lettres, tiret).")
+        identite, suite = f"N° {numero}", f", salle {salle}"
+        vocal = f"Numéro {numero}{suite}."
+    elif format_appel == "initiale_nom":
+        if not precision:
+            raise ValueError("Indiquez l'initiale du prénom.")
+        identite, suite = f"{precision}. {nom}", f", salle {salle}"
+        vocal = f"{precision}. {prononciation or nom}{suite}."
+    elif format_appel == "civilite_nom":
+        if civilite not in CIVILITES:
+            raise ValueError("Choisissez M. ou Mme.")
+        mot, accord = CIVILITES[civilite]
+        identite = f"{civilite} {nom}" + (f" {precision}." if precision else "")
+        suite = f" est {accord} en salle {salle}"
+        vocal = f"{mot} {prononciation or nom}{suite}."
+    else:
+        raise ValueError("Format d'appel inconnu.")
+    return {"identite": identite, "phrase": identite + suite, "suite": suite, "vocal_complet": vocal}
+
+
 def normaliser_nom(nom):
+    nom = unicodedata.normalize("NFC", nom)
     nom = re.sub(r"\s+", " ", nom.replace("’", "'").strip())
     if nom.islower() or nom.isupper():
-        nom = re.sub(r"[^\s\-']+", lambda m: m.group(0)[:1].upper() + m.group(0)[1:].lower(), nom)
+        nom = re.sub(r"[^\s\-'’.]+", lambda m: m.group(0)[:1].upper() + m.group(0)[1:].lower(), nom)
     return nom
 
 
@@ -171,67 +201,86 @@ class Store:
     def boucle(self):
         while True:
             time.sleep(0.5)
-            with self.cond:
-                maintenant = time.time()
-                change = False
-                if self.actuel and maintenant - self.actuel["affiche_a"] >= self.config["duree_appel"]:
-                    self.actuel["statut"] = "termine"
-                    self.recents.insert(0, self.actuel)
-                    self.actuel = None
-                    change = True
-                if self.actuel is None and self.attente:
-                    appel = self.attente.pop(0)
-                    appel["statut"] = "affiche"
-                    appel["affiche_a"] = maintenant
-                    appel["passage"] += 1
-                    self.actuel = appel
-                    change = True
-                limite = maintenant - self.config["duree_historique"] * 60
-                garder = [a for a in self.recents if a["affiche_a"] >= limite]
-                if len(garder) != len(self.recents):
-                    for a in self.recents:
-                        if a not in garder:
-                            self.audio.pop(a["id"], None)
-                    self.recents = garder
-                    change = True
-                if change:
-                    self._change()
+            self.avancer()
+
+    def avancer(self, maintenant=None):
+        """Fait avancer la file ; `maintenant` est une heure monotone (time.monotonic)."""
+        with self.cond:
+            if maintenant is None:
+                maintenant = time.monotonic()
+            change = False
+            if self.actuel and maintenant - self.actuel["affiche_mono"] >= self.config["duree_appel"]:
+                self.actuel["statut"] = "termine"
+                self.actuel["termine_mono"] = maintenant
+                self.recents.insert(0, self.actuel)
+                self.actuel = None
+                change = True
+            if self.actuel is None and self.attente:
+                appel = self.attente.pop(0)
+                appel["statut"] = "affiche"
+                appel["affiche_mono"] = maintenant
+                appel["affiche_a"] = time.time()
+                appel["passage"] += 1
+                self.actuel = appel
+                change = True
+            limite = maintenant - self.config["duree_historique"] * 60
+            garder = [a for a in self.recents if a["affiche_mono"] >= limite]
+            if len(garder) != len(self.recents):
+                for a in self.recents:
+                    if a not in garder:
+                        self.audio.pop(a["id"], None)
+                self.recents = garder
+                change = True
+            if change:
+                self._change()
 
     # -- actions des praticiens ----------------------------------------------
-    def appeler(self, salle, civilite, nom, precision):
+    def appeler(self, salle, civilite, nom, precision, numero="", discret=False, prononciation=""):
         salle = str(salle).strip()
         nom = normaliser_nom(str(nom))
-        precision = re.sub(r"[^A-Za-zÀ-ÖØ-öø-ÿ]", "", str(precision or ""))[:1].upper()
-        if civilite not in CIVILITES:
-            raise ValueError("Choisissez M. ou Mme.")
-        if not NOM_VALIDE.match(nom):
-            raise ValueError("Nom invalide (lettres, espaces, tirets et apostrophes, 40 caractères maximum).")
+        precision = "".join(c for c in str(precision or "") if c.isalpha())[:1].upper()
+        numero = str(numero or "").strip()
+        prononciation = re.sub(r"\s+", " ", str(prononciation or "")).strip()
+        format_appel = "numero" if discret else self.config.get("format_appel", "civilite_nom")
+        if format_appel != "numero" and not NOM_VALIDE.match(nom):
+            raise ValueError("Nom invalide (lettres, espaces, tirets, apostrophes et points, 40 caractères maximum).")
+        if prononciation and not NOM_VALIDE.match(prononciation):
+            raise ValueError("Prononciation invalide (lettres uniquement, 40 caractères maximum).")
         with self.cond:
             if self._salle(salle) is None:
                 raise ValueError("Salle inconnue.")
-            meme = lambda a: a and (a["salle"], a["nom"], a["civilite"], a["precision"]) == (salle, nom, civilite, precision)
+            textes = composer_appel(format_appel, civilite, nom, precision, numero, prononciation, salle)
+            cle = (salle, textes["identite"])
+            meme = lambda a: a and (a["salle"], a["identite"]) == cle
             for a in self.attente:
                 if meme(a):  # déjà dans la file : rien à ajouter
                     return self._appel_public(a)
+            maintenant = time.monotonic()
             if meme(self.actuel):  # déjà à l'écran : on rejoue l'annonce au lieu de le remettre dans la file
+                self.actuel["affiche_mono"] = maintenant
                 self.actuel["affiche_a"] = time.time()
                 self.actuel["passage"] += 1
                 self._change()
                 return self._appel_public(self.actuel)
-            identite = f"{civilite} {nom}" + (f" {precision}." if precision else "")
-            mot, accord = CIVILITES[civilite]
+            for a in self.recents:  # renvoi involontaire juste après le passage
+                if meme(a) and maintenant - a["termine_mono"] < DELAI_DOUBLON:
+                    return self._appel_public(a)
+            if len(self.attente) >= MAX_ATTENTE:
+                raise ValueError("La file d'appels est pleine, réessayez dans quelques instants.")
             appel = {
                 "id": uuid.uuid4().hex[:12],
                 "salle": salle,
                 "civilite": civilite,
                 "nom": nom,
                 "precision": precision,
-                "identite": identite,
-                "phrase": f"{identite} est {accord} en salle {salle}",
-                "vocal": f"{mot} {nom} est {accord} en salle {salle}.",
+                "identite": textes["identite"],
+                "phrase": textes["phrase"],
+                "vocal": textes["vocal_complet"],  # interne : jamais dans _appel_public
                 "statut": "attente",
                 "cree": time.time(),
                 "affiche_a": 0,
+                "affiche_mono": 0,
+                "termine_mono": 0,
                 "passage": 0,
             }
             self.attente.append(appel)
@@ -247,6 +296,7 @@ class Store:
             if appel is None:
                 raise KeyError("Appel introuvable.")
             if appel["statut"] == "affiche":
+                appel["affiche_mono"] = time.monotonic()
                 appel["affiche_a"] = time.time()
                 appel["passage"] += 1
             elif appel["statut"] == "termine":
