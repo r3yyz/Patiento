@@ -12,6 +12,7 @@ Variables d'environnement :
   APPEL_HOST       adresse d'écoute (défaut 0.0.0.0)
   APPEL_DATA       dossier des données (défaut ./data)
   APPEL_TTS_MODEL  chemin d'une voix Piper (.onnx) pour l'annonce vocale
+  APPEL_HOTES      noms d'hôte acceptés en plus de l'adresse du Pi (séparés par des virgules)
   APPEL_PORT_HTTPS port HTTPS (défaut 443), utilisé si data/tls/serveur.crt et serveur.key existent
 """
 
@@ -52,7 +53,8 @@ def main():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     for reste in DATA_DIR.glob("conversion-*"):  # conversions interrompues
         shutil.rmtree(reste, ignore_errors=True)
-    app = Application(DATA_DIR, Voix(TTS_MODEL), port=PORT, port_https=PORT_HTTPS)
+    hotes = os.environ.get("APPEL_HOTES", "").split(",")
+    app = Application(DATA_DIR, Voix(TTS_MODEL), hotes=hotes, port=PORT, port_https=PORT_HTTPS)
     store = app.store
     Handler.app = app
     threading.Thread(target=store.boucle, daemon=True).start()

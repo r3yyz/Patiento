@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Autoriser ce poste</title>
+</head>
+<body>
+<h1>Autoriser ce poste</h1>
+<p>Saisissez le code à 8 caractères donné par l'administrateur.</p>
+<form id="formulaire">
+  <label for="code">Code d'autorisation</label>
+  <input id="code" autocomplete="off" autocapitalize="characters" maxlength="12" required>
+  <button type="submit">Autoriser</button>
+</form>
+<p id="message" role="alert"></p>
+<script src="/static/js/autoriser.js"></script>
+</body>
+</html>

@@ -164,10 +164,22 @@ class Store:
         public["pole"] = salle.get("pole", "")
         public["identite"] = appel["identite"]
         public["phrase"] = appel["phrase"]
-        public["vocal"] = appel["vocal"]
+        public["vocal"] = self._vocal(appel)
         if appel["statut"] == "affiche":
             public["fin"] = appel["affiche_a"] + self.config["duree_appel"]
         return public
+
+    def _vocal(self, appel):
+        choix = self.config.get("annonce_vocale", "complete")
+        if choix == "aucune":
+            return ""
+        return f"Patient attendu en salle {appel['salle']}." if choix == "salle" else appel["vocal"]
+
+    def salles_permises(self, acces):
+        """Salles accessibles (None = toutes) : celles du poste qui existent encore."""
+        if acces.salles is None:
+            return None
+        return acces.salles & {s["salle"] for s in self.config["salles"]}
 
     def _trouver(self, appel_id):
         if self.actuel and self.actuel["id"] == appel_id:
@@ -178,25 +190,45 @@ class Store:
                     return a
         return None
 
-    def etat_public(self):
+    def etat_public(self, acces):
+        """État filtré selon l'accès : l'écran ne reçoit que ce que la TV affiche, les autres
+        rôles les appels de leurs salles, sans le texte de l'annonce vocale."""
         d = self.config["diaporama"]
         images = [f"/diapos/{d['version']}/{f}" for f in d.get("fichiers", [])] if d.get("version") else []
+        permises = self.salles_permises(acces)
+        ecran = acces.role == "ecran"
+
+        def vue(appel):
+            public = self._appel_public(appel)
+            if not ecran:
+                del public["vocal"]
+            elif not self.config["afficher_pole_praticien"]:
+                del public["praticien"], public["pole"]
+            return public
+
+        visibles = lambda appels: [vue(a) for a in appels if a is not None and (permises is None or a["salle"] in permises)]
+        c = self.config
         return {
             "version": self.version,
             "maintenant": time.time(),
-            "cabinet": self.config["cabinet"],
-            "salles": self.config["salles"],
-            "messages": self.config["messages"],
-            "duree_appel": self.config["duree_appel"],
-            "duree_diapo": self.config["duree_diapo"],
-            "duree_historique": self.config["duree_historique"],
-            "horaires": self.config["horaires"],
+            "cabinet": c["cabinet"],
+            "salles": [s for s in c["salles"] if permises is None or s["salle"] in permises],
+            "messages": c["messages"],
+            "duree_appel": c["duree_appel"],
+            "duree_diapo": c["duree_diapo"],
+            "duree_historique": c["duree_historique"],
+            "horaires": c["horaires"],
+            "format_appel": c["format_appel"],
+            "afficher_pole_praticien": c["afficher_pole_praticien"],
+            "afficher_recents": c["afficher_recents"],
+            "annonce_vocale": c["annonce_vocale"],
+            "verrouillage_minutes": c["verrouillage_minutes"],
             "diaporama": {"version": d.get("version", ""), "images": images,
                           "source": d.get("source", ""), "date": d.get("date", "")},
             "conversion": self.conversion,
-            "actuel": self._appel_public(self.actuel),
-            "attente": [self._appel_public(a) for a in self.attente],
-            "recents": [self._appel_public(a) for a in self.recents],
+            "actuel": (visibles([self.actuel]) or [None])[0],
+            "attente": [] if ecran else visibles(self.attente),
+            "recents": [] if ecran and not c["afficher_recents"] else visibles(self.recents),
             "voix_serveur": self.voix.active,
         }
 
@@ -332,7 +364,9 @@ class Store:
                 return None
             if appel_id in self.audio:
                 return self.audio[appel_id]
-            texte = appel["vocal"]
+            texte = self._vocal(appel)
+            if not texte:
+                return None
         donnees = self.voix.synthetiser(texte)
         with self.cond:
             if self._trouver(appel_id) is not None:
@@ -415,6 +449,7 @@ class Store:
                     raise ValueError("Horaires invalides (format HH:MM).")
                 c["horaires"] = {"debut": debut, "fin": fin}
             self.config = c
+            self.audio.clear()  # le texte de l'annonce dépend du réglage
             self._enregistrer()
             self._change()
 

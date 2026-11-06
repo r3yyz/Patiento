@@ -1,11 +1,14 @@
 """Outils de test : un serveur Patiento éphémère sur un port libre."""
 
 import http.client
+import json
 import tempfile
 import threading
 from http.server import ThreadingHTTPServer
 
 from patiento.http import Application, Handler
+
+JSON = {"Content-Type": "application/json"}
 
 
 class ServeurTest:
@@ -27,6 +30,7 @@ class ServeurTest:
     def __exit__(self, *exc):
         self.serveur.shutdown()
         self.serveur.server_close()
+        self.app.journal.fermer()
         self._dossier.cleanup()
 
     def requete(self, methode, chemin, corps=None, entetes=None):
@@ -37,3 +41,33 @@ class ServeurTest:
             return r.status, dict(r.getheaders()), r.read()
         finally:
             conn.close()
+
+    def autoriser(self, role, salles=None, partage=False):
+        """Crée et consomme un code ; renvoie les en-têtes (cookie, jeton anti-CSRF) du poste."""
+        code = self.app.postes.creer_code("Poste de test", role, salles, partage)
+        statut, entetes, corps = self.requete("POST", "/api/autoriser", json.dumps({"code": code}), JSON)
+        assert statut == 200, corps
+        h = {"Cookie": entetes["Set-Cookie"].split(";")[0], "Content-Type": "application/json"}
+        h["X-Patiento-Jeton"] = json.loads(self.requete("GET", "/api/moi", None, h)[2])["jeton_csrf"]
+        return h
+
+    def ouvrir_session(self, h, utilisateur, code):
+        statut, entetes, corps = self.requete(
+            "POST", "/api/session", json.dumps({"utilisateur": utilisateur, "code": code}), h)
+        assert statut == 200, corps
+        return {**h, "Cookie": h["Cookie"] + "; " + entetes["Set-Cookie"].split(";")[0]}
+
+    def flux(self, entetes=None, chemin="/evenements"):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=12)
+        conn.request("GET", chemin, headers=entetes or {})
+        return conn, conn.getresponse()
+
+
+def evenement(reponse):
+    """Prochain état JSON d'un flux SSE (les pings sont ignorés), ou None si le flux est coupé."""
+    while True:
+        ligne = reponse.fp.readline()
+        if not ligne:
+            return None
+        if ligne.startswith(b"data: "):
+            return json.loads(ligne[6:])

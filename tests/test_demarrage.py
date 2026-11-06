@@ -15,13 +15,14 @@ class TestDemarrage(unittest.TestCase):
             self.assertEqual(s.requete("GET", "/ecran")[0], 200)
 
     def test_appel_rappel_annulation(self):
-        with ServeurTest() as s:
+        with ServeurTest(locaux=False) as s:
+            h = s.autoriser("praticien", ["3"])
             corps = json.dumps({"salle": "3", "civilite": "Mme", "nom": "Martin"})
-            statut, _, rep = s.requete("POST", "/api/appel", corps, JSON)
+            statut, _, rep = s.requete("POST", "/api/appel", corps, h)
             self.assertEqual(statut, 201)
             identifiant = json.dumps({"id": json.loads(rep)["id"]})
-            self.assertEqual(s.requete("POST", "/api/rappel", identifiant, JSON)[0], 200)
-            self.assertEqual(s.requete("POST", "/api/annulation", identifiant, JSON)[0], 200)
+            self.assertEqual(s.requete("POST", "/api/rappel", identifiant, h)[0], 200)
+            self.assertEqual(s.requete("POST", "/api/annulation", identifiant, h)[0], 200)
 
 
 if __name__ == "__main__":
