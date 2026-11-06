@@ -4,16 +4,30 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Autoriser ce poste</title>
+<link rel="stylesheet" href="/static/commun.css">
+<link rel="stylesheet" href="/static/css/autoriser.css">
 </head>
 <body>
-<h1>Autoriser ce poste</h1>
-<p>Saisissez le code à 8 caractères donné par l'administrateur.</p>
-<form id="formulaire">
-  <label for="code">Code d'autorisation</label>
-  <input id="code" autocomplete="off" autocapitalize="characters" maxlength="12" required>
-  <button type="submit">Autoriser</button>
-</form>
-<p id="message" role="alert"></p>
+<header class="entete">
+  <div class="titre">
+    <span class="logo" aria-hidden="true">+</span>
+    <h1>Patiento</h1>
+    <span class="sous-titre">Autorisation de ce poste</span>
+  </div>
+</header>
+<main class="page">
+  <section class="carte">
+    <h2>Autoriser ce poste</h2>
+    <p>Saisissez le code à 8 caractères donné par l'administrateur. Il ne sert qu'une fois et reste valable 15 minutes.</p>
+    <form class="autorisation" id="formulaire" autocomplete="off">
+      <label for="code">Code d'autorisation
+        <input type="text" id="code" class="code-saisie" maxlength="12" required autocapitalize="characters" spellcheck="false" aria-describedby="message">
+      </label>
+      <button class="bouton grand" type="submit" id="bouton">Autoriser ce poste</button>
+    </form>
+    <p class="message-erreur" id="message" role="alert" hidden></p>
+  </section>
+</main>
 <script src="/static/js/autoriser.js"></script>
 </body>
 </html>

@@ -14,8 +14,28 @@
     <h1 id="titre">Appel patient</h1>
     <span class="sous-titre" id="sous-titre"></span>
   </div>
-  <span class="etat-connexion" id="connexion">Connexion…</span>
+  <div class="entete-droite">
+    <button class="bouton secondaire petit" type="button" id="fermer-session" hidden>Fermer ma session</button>
+    <span class="etat-connexion" id="connexion">Connexion…</span>
+  </div>
 </header>
+
+<main class="page" id="page-verrou" hidden>
+  <section class="carte">
+    <h2>Poste verrouillé</h2>
+    <p>Ce PC est partagé. Choisissez votre nom et saisissez votre code personnel pour appeler vos patients. Le poste se verrouille seul après quelques minutes sans action.</p>
+    <form class="deverrouillage" id="form-verrou" autocomplete="off">
+      <label>Utilisateur
+        <select id="verrou-utilisateur" required></select>
+      </label>
+      <label>Code personnel
+        <input type="password" id="verrou-code" inputmode="numeric" autocomplete="off" maxlength="6" required>
+      </label>
+      <button class="bouton grand" type="submit" id="verrou-bouton">Déverrouiller</button>
+    </form>
+    <p class="vide" id="verrou-aucun" hidden>Aucun utilisateur n'est encore enregistré sur ce poste : demandez à l'administrateur d'en créer un dans Contenus.</p>
+  </section>
+</main>
 
 <main class="page" id="page-choix" hidden>
   <section class="carte">
@@ -32,15 +52,26 @@
       <fieldset class="civilite" id="civilite">
         <legend>Civilité</legend>
         <div class="choix">
-          <input type="radio" name="civilite" id="civ-mme" value="Mme" required><label for="civ-mme">Mme</label>
+          <input type="radio" name="civilite" id="civ-mme" value="Mme"><label for="civ-mme">Mme</label>
           <input type="radio" name="civilite" id="civ-m" value="M."><label for="civ-m">M.</label>
         </div>
       </fieldset>
-      <label class="nom">Nom de famille
-        <input type="text" id="nom" maxlength="40" required autocapitalize="words" spellcheck="false">
+      <label class="nom" id="champ-nom">Nom de famille
+        <input type="text" id="nom" maxlength="40" autocapitalize="words" spellcheck="false">
       </label>
-      <label title="À remplir seulement en cas d'homonymes">Initiale prénom
+      <label class="precision" id="champ-precision">Initiale prénom
         <input type="text" id="precision" maxlength="1" placeholder="facultatif">
+      </label>
+      <label class="numero" id="champ-numero">Numéro remis au patient
+        <input type="text" id="numero" maxlength="10" autocapitalize="characters" spellcheck="false" placeholder="Ex. : 12">
+      </label>
+      <label class="prononciation" id="champ-prononciation">Prononciation (facultatif)
+        <input type="text" id="prononciation" maxlength="40" spellcheck="false" placeholder="Le nom écrit comme il se dit">
+        <span class="aide">Lue par la voix seulement, jamais affichée. Gardée en mémoire le temps de l'appel.</span>
+      </label>
+      <label class="discret" for="discret">
+        <input type="checkbox" id="discret">
+        <span><strong>Appel discret</strong><span class="aide">Pour ce patient, l'écran et la voix donnent un numéro à la place du nom. Le numéro reste en mémoire, comme un nom.</span></span>
       </label>
       <p class="apercu vide-apercu" id="apercu" aria-live="polite">L'aperçu du message s'affichera ici.</p>
       <button class="bouton grand" type="submit" id="bouton-appeler">Appeler</button>

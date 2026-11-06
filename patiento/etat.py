@@ -14,6 +14,7 @@ import wave
 from datetime import date
 from pathlib import Path
 
+from . import VERSION
 from .conversion import nettoyer_diapos
 
 journal_technique = logging.getLogger("patiento")
@@ -27,6 +28,8 @@ MAX_ATTENTE = 20
 DELAI_DOUBLON = 10   # secondes : un même appel renvoyé juste après son passage est ignoré
 HEURE_VALIDE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
+# Change à chaque démarrage : les écrans se rechargent après une mise à jour.
+VERSION_APPLICATION = f"{VERSION}-{uuid.uuid4().hex[:8]}"
 DEFAULT_CONFIG = {
     "cabinet": "Maison de santé",
     # Une salle = un cabinet de consultation. À adapter dans la page Contenus.
@@ -161,7 +164,7 @@ class Store:
             return None
         salle = self._salle(appel["salle"]) or {}
         public = {k: appel[k] for k in ("id", "salle", "civilite", "nom", "precision",
-                                         "statut", "cree", "affiche_a", "passage")}
+                                         "statut", "cree", "affiche_a", "passage", "suite")}
         public["praticien"] = salle.get("praticien", "")
         public["pole"] = salle.get("pole", "")
         public["identite"] = appel["identite"]
@@ -212,6 +215,8 @@ class Store:
         c = self.config
         return {
             "version": self.version,
+            "version_application": VERSION_APPLICATION,
+            "verrouille": bool(acces.verrouille),
             "maintenant": time.time(),
             "cabinet": c["cabinet"],
             "salles": [s for s in c["salles"] if permises is None or s["salle"] in permises],
@@ -314,6 +319,7 @@ class Store:
                 "precision": precision,
                 "identite": textes["identite"],
                 "phrase": textes["phrase"],
+                "suite": textes["suite"],
                 "vocal": textes["vocal_complet"],  # peut contenir la prononciation (repli voix du navigateur) ; seul le champ prononciation reste interne
                 "statut": "attente",
                 "cree": time.time(),

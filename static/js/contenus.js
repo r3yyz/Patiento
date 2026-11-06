@@ -141,6 +141,11 @@ function rendreReglages(e) {
   $("r-historique").value = e.duree_historique;
   $("r-debut").value = e.horaires.debut;
   $("r-fin").value = e.horaires.fin;
+  document.querySelectorAll("input[name=r-format]").forEach((r) => { r.checked = r.value === e.format_appel; });
+  $("r-pole").checked = e.afficher_pole_praticien;
+  $("r-recents").checked = e.afficher_recents;
+  $("r-vocal").value = e.annonce_vocale;
+  $("r-verrouillage").value = e.verrouillage_minutes;
 }
 $("form-reglages").addEventListener("submit", async (ev) => {
   ev.preventDefault();
@@ -151,15 +156,132 @@ $("form-reglages").addEventListener("submit", async (ev) => {
       duree_diapo: Number($("r-duree-diapo").value),
       duree_historique: Number($("r-historique").value),
       horaires: { debut: $("r-debut").value, fin: $("r-fin").value },
+      format_appel: document.querySelector("input[name=r-format]:checked")?.value,
+      afficher_pole_praticien: $("r-pole").checked,
+      afficher_recents: $("r-recents").checked,
+      annonce_vocale: $("r-vocal").value,
+      verrouillage_minutes: Number($("r-verrouillage").value),
     });
     reglagesModifies = false;
     notifier("Réglages enregistrés.");
   } catch (err) { notifier(err.message, true); }
 });
 
+// ---------- Postes et utilisateurs ----------
+const ROLES = { praticien: "Praticien", secretariat: "Secrétariat", admin: "Administrateur", ecran: "Écran" };
+
+// Cases « Toutes les salles » + une par salle ; renvoie null (toutes) ou la liste cochée.
+function casesSalles(conteneur, salles) {
+  const toutes = elt("input", { type: "checkbox", checked: "" });
+  const cases = salles.map((s) => ({ salle: s.salle, input: elt("input", { type: "checkbox" }) }));
+  const maj = () => cases.forEach((c) => { c.input.disabled = toutes.checked; if (toutes.checked) c.input.checked = false; });
+  toutes.addEventListener("change", maj);
+  const etiquette = (input, texte) => elt("label", {}, input, texte);
+  conteneur.replaceChildren(etiquette(toutes, "Toutes les salles"), ...cases.map((c) => etiquette(c.input, `Salle ${c.salle}`)));
+  maj();
+  return () => (toutes.checked ? null : cases.filter((c) => c.input.checked).map((c) => c.salle));
+}
+let sallesPoste = () => null;
+let sallesUtilisateur = () => null;
+let signatureSalles = "";
+
+function rendreCasesSalles(e) {
+  const signature = e.salles.map((s) => s.salle).join("|");
+  if (signature === signatureSalles) return;
+  signatureSalles = signature;
+  sallesPoste = casesSalles($("p-salles"), e.salles);
+  sallesUtilisateur = casesSalles($("u-salles"), e.salles);
+}
+
+const nomsSalles = (salles) => (salles === null ? "Toutes les salles" : salles.length ? `Salle${salles.length > 1 ? "s" : ""} ${salles.join(", ")}` : "Aucune salle");
+
+async function chargerPostes() {
+  const rep = await fetch("/api/postes", { cache: "no-store" });
+  if (!rep.ok) return;
+  const { postes, utilisateurs } = await rep.json();
+  $("aucun-poste").hidden = postes.length > 0;
+  $("liste-postes").replaceChildren(...postes.map((p) =>
+    elt("li", {},
+      elt("div", { class: "appel-texte" },
+        elt("strong", {}, p.nom),
+        elt("span", { class: "poste-detail" },
+          elt("span", { class: "badge affiche" }, ROLES[p.role] || p.role),
+          p.partage ? elt("span", { class: "badge attente" }, "PC partagé") : null,
+          elt("span", { class: "aide" }, [nomsSalles(p.salles), p.titulaire && `titulaire : ${p.titulaire}`,
+            `dernier accès : ${p.dernier}`].filter(Boolean).join(" · ")))),
+      elt("div", { class: "actions" },
+        elt("button", { class: "bouton danger petit", type: "button", onclick: async () => {
+          if (!confirm(`Révoquer le poste « ${p.nom} » ? Il devra être autorisé de nouveau.`)) return;
+          try { await envoyerJson("/api/postes/revocation", { id: p.id }); notifier("Poste révoqué."); chargerPostes(); }
+          catch (err) { notifier(err.message, true); }
+        } }, "Révoquer")))));
+  $("aucun-utilisateur").hidden = utilisateurs.length > 0;
+  $("liste-utilisateurs").replaceChildren(...utilisateurs.map((u) =>
+    elt("li", {},
+      elt("div", { class: "appel-texte" }, elt("strong", {}, u.nom), elt("span", { class: "aide" }, nomsSalles(u.salles))),
+      elt("div", { class: "actions" },
+        elt("button", { class: "bouton secondaire petit", type: "button", onclick: async () => {
+          const code = prompt(`Nouveau code personnel de ${u.nom} (4 à 6 chiffres) :`);
+          if (!code) return;
+          try { await envoyerJson("/api/utilisateurs/code", { id: u.id, code }); notifier("Code changé."); }
+          catch (err) { notifier(err.message, true); }
+        } }, "Changer le code"),
+        elt("button", { class: "bouton danger petit", type: "button", onclick: async () => {
+          if (!confirm(`Supprimer l'utilisateur « ${u.nom} » ?`)) return;
+          try { await envoyerJson("/api/utilisateurs/suppression", { id: u.id }); notifier("Utilisateur supprimé."); chargerPostes(); }
+          catch (err) { notifier(err.message, true); }
+        } }, "Supprimer")))));
+}
+
+$("p-partage").addEventListener("change", () => { $("champ-titulaire").hidden = $("p-partage").checked; });
+$("form-poste").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  try {
+    const r = await envoyerJson("/api/postes", {
+      nom: $("p-nom").value, role: $("p-role").value, salles: sallesPoste(),
+      partage: $("p-partage").checked, titulaire: $("p-partage").checked ? "" : $("p-titulaire").value,
+    });
+    $("code-poste").textContent = $("p-nom").value;
+    $("code-valeur").textContent = r.code;
+    const fin = new Date(r.expire * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+    $("code-validite").textContent = `À saisir une seule fois, avant ${fin} (15 minutes).`;
+    $("code-affiche").hidden = false;
+    ev.target.reset();
+    $("champ-titulaire").hidden = false;
+    signatureSalles = "";
+    rendreCasesSalles(etat);
+  } catch (err) { notifier(err.message, true); }
+});
+$("form-utilisateur").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  try {
+    await envoyerJson("/api/utilisateurs", { nom: $("u-nom").value, code: $("u-code").value, salles: sallesUtilisateur() });
+    ev.target.reset();
+    signatureSalles = "";
+    rendreCasesSalles(etat);
+    notifier("Utilisateur ajouté.");
+    chargerPostes();
+  } catch (err) { notifier(err.message, true); }
+});
+
+// ---------- Journal ----------
+async function chargerJournal() {
+  const rep = await fetch("/api/journal", { cache: "no-store" });
+  if (!rep.ok) return;
+  $("lignes-journal").replaceChildren(...(await rep.json()).map((l) =>
+    elt("tr", {}, ...[l.date, l.poste, l.utilisateur, l.action, l.salle].map((t) => elt("td", {}, t || "")))));
+}
+$("actualiser-journal").addEventListener("click", chargerJournal);
+
 if (location.protocol === "https:") {
   fetch("/certificat.crt", { method: "HEAD" }).then((r) => { $("certificat").hidden = !r.ok; }).catch(() => {});
 }
+$("adresse-autoriser").textContent = `${location.origin}/autoriser`;
+chargerAcces().then((moi) => {
+  const admin = moi.role === "admin";
+  document.querySelectorAll("[data-admin]").forEach((x) => { x.hidden = !admin; });
+  if (admin) { chargerPostes(); chargerJournal(); }
+});
 ecouterEtat((e) => {
   etat = e;
   $("cabinet").textContent = e.cabinet;
@@ -168,5 +290,6 @@ ecouterEtat((e) => {
   rendreSalles(e);
   rendreLiens(e);
   rendreReglages(e);
+  rendreCasesSalles(e);
   if (premierChargement && location.hash) { premierChargement = false; document.querySelector(location.hash)?.scrollIntoView(); }
 }, $("connexion"));

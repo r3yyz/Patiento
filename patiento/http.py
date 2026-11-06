@@ -332,8 +332,15 @@ class Handler(BaseHTTPRequestHandler):
         with s.cond:
             permises = s.salles_permises(acces)
             salles = sorted(permises if permises is not None else (x["salle"] for x in s.config["salles"]))
+        p = self.app.postes
+        with p.verrou:
+            partage = bool(p.donnees["postes"].get(acces.poste_id, {}).get("partage"))
+            # Noms seuls, pour l'écran de verrouillage d'un PC partagé.
+            utilisateurs = [{"id": i, "nom": u["nom"]} for i, u in p.donnees["utilisateurs"].items()] \
+                if acces.verrouille else []
         self.envoyer(200, {"nom": acces.nom, "role": acces.role, "salles": salles,
                            "utilisateur": acces.utilisateur, "verrouille": acces.verrouille,
+                           "partage": partage, "utilisateurs": utilisateurs,
                            "jeton_csrf": acces.jeton_csrf})
 
     def lister_postes(self):

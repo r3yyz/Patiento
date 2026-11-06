@@ -1,4 +1,8 @@
+.entete-droite { display: flex; align-items: center; gap: 16px; }
 .formulaire { display: grid; gap: 14px; grid-template-columns: 170px 1fr 120px; align-items: end; }
+.formulaire[data-format=initiale_nom] { grid-template-columns: 150px 1fr; }
+.formulaire[data-format=initiale_nom] .precision { order: -1; }
+.formulaire[data-format=numero], .formulaire[data-discret] { grid-template-columns: 1fr; }
 .civilite { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; min-width: 0; }
 .civilite legend { font-weight: 600; font-size: .9rem; padding: 0; margin-bottom: 6px; }
 .civilite .choix { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
@@ -10,7 +14,16 @@
 .civilite label:hover { border-color: var(--accent); }
 .civilite input:checked + label { background: var(--accent); border-color: var(--accent); color: var(--sur-sombre); }
 .civilite input:focus-visible + label { outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 1px; }
-.formulaire .bouton, .formulaire .apercu { grid-column: 1 / -1; }
+.formulaire .bouton, .formulaire .apercu, .formulaire .prononciation, .formulaire .discret { grid-column: 1 / -1; }
+.prononciation > .aide { font-size: .85rem; }
+.discret {
+  display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: start; cursor: pointer;
+  padding: 12px 14px; border: 1px solid var(--trait); border-radius: 10px; background: var(--surface); font-weight: 400;
+}
+.discret:has(input:checked) { border-color: var(--accent); background: var(--accent-clair); }
+.discret input { width: 24px; height: 24px; margin: 1px 0 0; accent-color: var(--accent); }
+.discret span { display: grid; gap: 2px; }
+.discret strong { font-size: 1rem; }
 .apercu {
   margin: 0; padding: 14px 16px; border-radius: 10px; background: var(--accent-clair);
   color: var(--accent-fonce); font-size: 1.1rem; font-weight: 600; min-height: 1.45em;
@@ -23,8 +36,10 @@
 }
 .choix-salles a:hover { border-color: var(--accent); background: var(--accent-clair); }
 .choix-salles strong { font-size: 1.15rem; }
+.deverrouillage { display: grid; gap: 14px; max-width: 420px; }
 @media (max-width: 600px) {
   .formulaire { grid-template-columns: 1fr 1fr; }
   .formulaire .civilite { grid-column: 1 / -1; }
   .formulaire .nom { grid-column: 1 / -1; }
+  .formulaire[data-format=initiale_nom], .formulaire[data-format=numero], .formulaire[data-discret] { grid-template-columns: 1fr; }
 }

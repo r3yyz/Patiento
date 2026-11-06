@@ -52,6 +52,7 @@ function voixNavigateur(appel) {
 
 async function annoncer(appel) {
   await carillon();
+  if (!appel.vocal) return; // annonce vocale désactivée : carillon seul
   if (etat && etat.voix_serveur) {
     try { await voixServeur(appel); return; } catch (e) { /* repli navigateur */ }
   }
@@ -71,7 +72,13 @@ function horloge() {
     afficherMessages();
   }
 }
-setInterval(horloge, 1000);
+// Rechargement quotidien à 3 h, hors appel, pour repartir d'une page neuve.
+let jourRecharge = new Date().toDateString();
+function rechargementNocturne() {
+  const d = new Date();
+  if (d.getHours() === 3 && jourRecharge !== d.toDateString() && etat && !etat.actuel) location.reload();
+}
+setInterval(() => { horloge(); rechargementNocturne(); }, 1000);
 
 // ---------- Diaporama ----------
 let images = [];
@@ -149,7 +156,10 @@ function afficherAppel(e) {
   if (!a) { $("appel").hidden = true; return; }
   const cle = `${a.id}:${a.passage}`;
   $("appel-nom").textContent = a.identite;
-  $("appel-suite").textContent = `est ${a.civilite === "Mme" ? "attendue" : "attendu"} en`;
+  // « est attendue en » devant le bloc Salle ; vide pour « J. Martin, salle 3 » ou « N° 12, salle 3 ».
+  const liaison = (a.suite || "").replace(/,?\s*salle\s.*$/i, "").trim();
+  $("appel-suite").textContent = liaison;
+  $("appel-suite").hidden = !liaison;
   $("appel-salle").textContent = `Salle ${a.salle}`;
   $("appel-praticien").textContent = [a.pole, a.praticien].filter(Boolean).join(" · ");
   $("appel").hidden = false;
@@ -198,6 +208,7 @@ function afficherSalles(e) {
 }
 
 function rendre(e) {
+  if (etat && etat.version_application !== e.version_application) return location.reload(); // mise à jour du serveur
   etat = e;
   decalage = e.maintenant - Date.now() / 1000;
   $("cabinet").textContent = e.cabinet;
@@ -212,7 +223,7 @@ function rendre(e) {
 // ---------- Connexion temps réel ----------
 let minuteurAlerte = null;
 function connecter() {
-  const source = new EventSource("/evenements");
+  const source = new EventSource("/evenements?vue=ecran");
   source.onmessage = (ev) => {
     clearTimeout(minuteurAlerte); minuteurAlerte = null;
     $("alerte").hidden = true;

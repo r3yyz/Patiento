@@ -29,9 +29,9 @@ let accesPromesse = null;
 function chargerAcces() {
   if (!accesPromesse) {
     accesPromesse = fetch("/api/moi", { cache: "no-store" })
-      .then((rep) => (rep.ok ? rep.json() : {}))
-      .catch(() => ({}))
-      .then((moi) => { jetonAcces = moi.jeton_csrf || ""; return moi; });
+      .then((rep) => { if (!rep.ok) throw new Error("acces"); return rep.json(); })
+      .then((moi) => { jetonAcces = moi.jeton_csrf || ""; return moi; })
+      .catch(() => { accesPromesse = null; return {}; }); // un échec n'est pas mémorisé : le prochain appel réessaie
   }
   return accesPromesse;
 }

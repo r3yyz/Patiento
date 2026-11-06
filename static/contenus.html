@@ -19,8 +19,8 @@
 
 <main class="page large">
   <nav class="sommaire">
-    <a href="#diaporama">Diaporama</a><a href="#messages">Messages</a><a href="#salles">Salles</a>
-    <a href="#liens">Liens d'appel</a><a href="#reglages">Réglages</a><a href="/ecran" target="_blank">Voir l'écran ↗</a>
+    <a href="#diaporama">Diaporama</a><a href="#messages">Messages</a><a href="#salles" data-admin>Salles</a>
+    <a href="#postes" data-admin>Postes</a><a href="#liens">Liens d'appel</a><a href="#reglages" data-admin>Réglages</a><a href="#journal" data-admin>Journal</a><a href="/ecran" target="_blank">Voir l'écran ↗</a>
   </nav>
 
   <section class="carte" id="diaporama">
@@ -28,11 +28,11 @@
       <h2>Diaporama</h2>
       <button class="bouton danger petit" id="supprimer-diapo" type="button" hidden>Retirer le diaporama</button>
     </div>
-    <p>Déposez une présentation PowerPoint (ou un PDF, une image) : elle remplace le diaporama actuel. Format conseillé : 16:9, gros caractères. Les animations et transitions ne sont pas reprises.</p>
+    <p>Déposez un PDF ou une image : il remplace le diaporama actuel. Pour une présentation PowerPoint, exportez-la d'abord en PDF (Fichier, Exporter). Format conseillé : 16:9, gros caractères. 100 pages et 200 Mo au maximum.</p>
     <label class="depot" id="depot">
       <strong>Glisser le fichier ici, ou cliquer pour le choisir</strong>
-      <span class="aide">PowerPoint (.pptx, .ppt), PDF, PNG ou JPG</span>
-      <input type="file" id="fichier" accept=".pptx,.ppt,.ppsx,.pps,.odp,.pdf,.png,.jpg,.jpeg">
+      <span class="aide">PDF, PNG ou JPG</span>
+      <input type="file" id="fichier" accept=".pdf,.png,.jpg,.jpeg">
     </label>
     <div class="barre" id="barre" hidden><span></span></div>
     <p class="statut" id="statut" hidden></p>
@@ -56,7 +56,7 @@
     <p class="vide" id="aucun-message">Aucun message.</p>
   </section>
 
-  <section class="carte" id="salles">
+  <section class="carte" id="salles" data-admin>
     <div class="titre-carte">
       <h2>Salles, pôles et praticiens</h2>
       <button class="bouton secondaire petit" id="ajouter-salle" type="button">+ Ajouter une salle</button>
@@ -69,6 +69,63 @@
     </form>
   </section>
 
+  <section class="carte" id="postes" data-admin>
+    <h2>Postes et utilisateurs</h2>
+    <p>Chaque appareil (PC, smartphone) est autorisé une fois, avec un code à usage unique. Sur l'appareil, ouvrez <strong id="adresse-autoriser"></strong> et saisissez le code.</p>
+    <form id="form-poste" class="grille-14" autocomplete="off">
+      <div class="ligne">
+        <label>Nom du poste
+          <input type="text" id="p-nom" maxlength="60" required placeholder="Ex. : Cabinet 3, Accueil">
+        </label>
+        <label>Rôle
+          <select id="p-role">
+            <option value="praticien">Praticien : appelle sur ses salles</option>
+            <option value="secretariat">Secrétariat : appelle, gère messages et diaporama</option>
+            <option value="admin">Administrateur : tous les droits</option>
+          </select>
+        </label>
+      </div>
+      <fieldset class="cases">
+        <legend>Salles autorisées</legend>
+        <div class="cases-liste" id="p-salles"></div>
+      </fieldset>
+      <label class="option">
+        <input type="checkbox" id="p-partage">
+        <span><strong>PC partagé</strong><span class="aide">Plusieurs personnes s'en servent : chacune ouvre sa session avec son code personnel, et le poste se verrouille seul.</span></span>
+      </label>
+      <label id="champ-titulaire">Titulaire du poste (facultatif)
+        <input type="text" id="p-titulaire" maxlength="60" placeholder="Ex. : Dr Dupont">
+      </label>
+      <div><button class="bouton" type="submit">Créer un code d'autorisation</button></div>
+    </form>
+    <div class="code-affiche" id="code-affiche" role="status" hidden>
+      <span class="aide">Code pour le poste « <span id="code-poste"></span> »</span>
+      <strong class="code-grand" id="code-valeur"></strong>
+      <span class="aide" id="code-validite"></span>
+    </div>
+
+    <h3>Postes autorisés</h3>
+    <ul class="liste" id="liste-postes"></ul>
+    <p class="vide" id="aucun-poste" hidden>Aucun poste autorisé.</p>
+
+    <h3>Utilisateurs des PC partagés</h3>
+    <form id="form-utilisateur" class="ligne" autocomplete="off">
+      <label>Nom
+        <input type="text" id="u-nom" maxlength="60" required placeholder="Ex. : Dr Lefèvre">
+      </label>
+      <label>Code personnel (4 à 6 chiffres)
+        <input type="password" id="u-code" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" minlength="4" required autocomplete="new-password">
+      </label>
+      <button class="bouton" type="submit">Ajouter l'utilisateur</button>
+    </form>
+    <fieldset class="cases">
+      <legend>Salles de l'utilisateur à ajouter</legend>
+      <div class="cases-liste" id="u-salles"></div>
+    </fieldset>
+    <ul class="liste" id="liste-utilisateurs"></ul>
+    <p class="vide" id="aucun-utilisateur">Aucun utilisateur.</p>
+  </section>
+
   <section class="carte" id="liens">
     <h2>Liens d'appel des praticiens</h2>
     <p>Chaque praticien garde le lien de sa salle en favori, ou télécharge le raccourci et le place sur son bureau.</p>
@@ -76,7 +133,7 @@
     <div id="liste-liens" class="grille-10"></div>
   </section>
 
-  <section class="carte" id="reglages">
+  <section class="carte" id="reglages" data-admin>
     <h2>Réglages</h2>
     <form id="form-reglages" class="grille-14">
       <label>Nom affiché en haut de l'écran
@@ -102,8 +159,46 @@
         </label>
       </div>
       <p class="aide">En dehors de ces horaires, l'écran passe au noir. Un appel reste toujours affiché.</p>
+
+      <fieldset class="confidentialite">
+        <legend>Confidentialité de l'écran</legend>
+        <p class="avertissement" role="note"><strong>À décider par la structure.</strong> L'écran est vu de toute la salle d'attente. Le format « civilité et nom » affiche le nom de famille du patient devant les autres patients. L'initiale du prénom avec le nom, ou un numéro, limitent l'exposition (protection des données dès la conception, article 25 du RGPD). Par défaut, le pôle, le praticien et les derniers appels sont masqués.</p>
+        <div class="options" role="radiogroup" aria-label="Format de l'appel affiché">
+          <label class="option"><input type="radio" name="r-format" value="civilite_nom"><span><strong>Civilité et nom</strong><span class="aide">« Mme Martin est attendue en salle 3 »</span></span></label>
+          <label class="option"><input type="radio" name="r-format" value="initiale_nom"><span><strong>Initiale du prénom et nom</strong><span class="aide">« J. Martin, salle 3 » (l'initiale devient obligatoire)</span></span></label>
+          <label class="option"><input type="radio" name="r-format" value="numero"><span><strong>Numéro remis au patient</strong><span class="aide">« N° 12, salle 3 » (aucun nom saisi ni affiché)</span></span></label>
+        </div>
+        <label class="option"><input type="checkbox" id="r-pole"><span><strong>Afficher le pôle et le praticien sur l'appel</strong><span class="aide">Sous le numéro de salle, en plein écran. L'encart des salles, en bas, reste affiché.</span></span></label>
+        <label class="option"><input type="checkbox" id="r-recents"><span><strong>Afficher l'encart « Derniers appels »</strong><span class="aide">Laisse des noms visibles après l'appel. Les praticiens gardent leur propre liste pour rappeler.</span></span></label>
+        <div class="ligne">
+          <label>Annonce vocale
+            <select id="r-vocal">
+              <option value="complete">Complète : nomme le patient</option>
+              <option value="salle">Salle seulement : « Patient attendu en salle 3 »</option>
+              <option value="aucune">Aucune : carillon seulement</option>
+            </select>
+          </label>
+          <label>Verrouillage des PC partagés après (min)
+            <input type="number" id="r-verrouillage" min="1" max="30" required>
+          </label>
+        </div>
+      </fieldset>
       <div><button class="bouton" type="submit">Enregistrer les réglages</button></div>
     </form>
+  </section>
+
+  <section class="carte" id="journal" data-admin>
+    <div class="titre-carte">
+      <h2>Journal</h2>
+      <button class="bouton secondaire petit" id="actualiser-journal" type="button">Actualiser</button>
+    </div>
+    <p>Les actions des postes, sans aucun nom de patient. Les plus récentes d'abord ; conservé environ 6 mois.</p>
+    <div class="defilant">
+      <table class="tableau">
+        <thead><tr><th scope="col">Date</th><th scope="col">Poste</th><th scope="col">Utilisateur</th><th scope="col">Action</th><th scope="col">Salle</th></tr></thead>
+        <tbody id="lignes-journal"></tbody>
+      </table>
+    </div>
   </section>
 </main>
 
