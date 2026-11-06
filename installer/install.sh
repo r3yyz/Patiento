@@ -84,7 +84,7 @@ apt-get install -y python3 python3-venv curl openssl poppler-utils bubblewrap ca
 command -v chromium >/dev/null || apt-get install -y chromium || apt-get install -y chromium-browser
 CHROMIUM="$(command -v chromium || command -v chromium-browser || true)"
 [[ -n "$CHROMIUM" ]] || arret "Chromium est introuvable après installation."
-if [[ "$(readlink -f "$CHROMIUM")" == /snap/* ]] || head -c 4096 "$CHROMIUM" | grep -q snap; then
+if [[ "$(readlink -f "$CHROMIUM")" == /snap/* ]] || grep -q '/snap/' < <(head -c 4096 "$CHROMIUM"); then
   arret "Le Chromium installé est un snap (voir plus haut) : installer un paquet .deb puis relancer."
 fi
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' || arret "Python 3.9 ou plus récent est requis."
@@ -299,8 +299,10 @@ fi
 etape "Pare-feu"
 # Table « inet patiento » seule : /etc/nftables.conf et les autres règles ne sont pas touchés.
 SSH_PORT=""
-if systemctl is-active --quiet ssh 2>/dev/null || systemctl is-active --quiet sshd 2>/dev/null; then
-  SSH_PORT="$(sshd -T 2>/dev/null | awk '$1 == "port" {print $2}' | sort -u | tr '\n' ',' | sed 's/,$//')"
+# Sur Ubuntu, SSH peut être activé par socket : ssh.service reste alors inactif tant que personne ne se connecte.
+if systemctl is-active --quiet ssh ssh.socket sshd sshd.socket 2>/dev/null; then
+  install -d -m 755 /run/sshd  # sshd -T échoue sans ce dossier quand le service n'a jamais démarré
+  SSH_PORT="$(sshd -T 2>/dev/null | awk '$1 == "port" {print $2}' | sort -u | tr '\n' ',' | sed 's/,$//' || true)"
   [[ -n "$SSH_PORT" ]] || arret "SSH est actif mais son port est introuvable (sshd -T) : le pare-feu n'est pas installé, pour ne pas couper l'accès."
 fi
 FILTRE_RESEAU=""
@@ -333,6 +335,8 @@ cat > /etc/systemd/system/patiento-parefeu.service <<'UNIT'
 Description=Patiento : pare-feu (table nftables propre)
 Wants=network-pre.target
 Before=network-pre.target
+# nftables.service commence par « flush ruleset » : la table Patiento doit être chargée après lui.
+After=nftables.service
 
 [Service]
 Type=oneshot
@@ -354,7 +358,9 @@ if ! runuser -u "$SVC_USER" -- bwrap --unshare-net --unshare-pid --ro-bind /usr 
 fi
 
 etape "Premier administrateur"
-IP="$(hostname -I | awk '{print $1}')"
+# Adresse IPv4 de la route par défaut (aucun paquet envoyé), sinon la première adresse connue.
+IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1)}' || true)"
+[[ -n "$IP" ]] || IP="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
 SUFFIXE=""; [[ "$PORT" != 80 ]] && SUFFIXE=":$PORT"
 CODE=""
 if ! grep -qs '"role": *"admin"' "$DATA_DIR/postes.json"; then
