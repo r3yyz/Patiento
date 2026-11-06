@@ -22,10 +22,25 @@ function ecouterEtat(surEtat, indicateur) {
   connecter();
 }
 
+// Jeton anti-CSRF du poste, lu une fois sur /api/moi puis joint à chaque écriture.
+let jetonAcces = "";
+let accesPromesse = null;
+
+function chargerAcces() {
+  if (!accesPromesse) {
+    accesPromesse = fetch("/api/moi", { cache: "no-store" })
+      .then((rep) => (rep.ok ? rep.json() : {}))
+      .catch(() => ({}))
+      .then((moi) => { jetonAcces = moi.jeton_csrf || ""; return moi; });
+  }
+  return accesPromesse;
+}
+
 async function envoyerJson(url, donnees) {
+  await chargerAcces();
   const rep = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-Patiento-Jeton": jetonAcces },
     body: JSON.stringify(donnees || {}),
   });
   const corps = await rep.json().catch(() => ({}));

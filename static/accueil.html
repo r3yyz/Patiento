@@ -5,22 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Patiento</title>
 <link rel="stylesheet" href="/static/commun.css">
-<style>
-  .tuiles { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
-  .tuiles a {
-    display: grid; gap: 6px; padding: 22px; border-radius: 12px; border: 1px solid var(--trait);
-    background: var(--carte); color: var(--encre); text-decoration: none;
-  }
-  .tuiles a:hover { border-color: var(--accent); background: var(--accent-clair); }
-  .tuiles strong { font-size: 1.15rem; color: var(--accent-fonce); }
-  .tuiles .icone {
-    width: 44px; height: 44px; padding: 10px; border-radius: 10px; margin-bottom: 6px;
-    background: var(--accent-clair); color: var(--accent);
-  }
-  .tuiles a:hover .icone { background: var(--accent); color: var(--sur-sombre); }
-  .tuiles a { align-content: start; box-shadow: var(--ombre); transition: background .15s, border-color .15s; }
-  .tuiles span { color: var(--doux); font-size: .92rem; }
-</style>
+<link rel="stylesheet" href="/static/css/accueil.css">
 </head>
 <body>
 <header class="entete">
@@ -39,9 +24,6 @@
   </div>
 </main>
 <script src="/static/commun.js"></script>
-<script>
-  ecouterEtat((e) => { document.getElementById("cabinet").textContent = e.cabinet; },
-              document.getElementById("connexion"));
-</script>
+<script src="/static/js/accueil.js"></script>
 </body>
 </html>

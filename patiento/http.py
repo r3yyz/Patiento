@@ -156,7 +156,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         if type_mime.startswith("text/html"):
-            self.send_header("Content-Security-Policy", CSP)
+            # /certificat teste la confiance du poste par un fetch vers le port HTTPS
+            test_https = urlparse(self.path).path == "/certificat"
+            self.send_header("Content-Security-Policy", CSP + ("; connect-src 'self' https:" if test_https else ""))
         if "Cache-Control" not in (entetes or {}) and not type_mime.startswith(("text/", "image/", "font/")):
             self.send_header("Cache-Control", "no-store")
         for cle, valeur in (entetes or {}).items():
