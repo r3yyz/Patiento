@@ -2,6 +2,7 @@
 
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
@@ -12,6 +13,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections import deque
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -25,6 +27,19 @@ from .postes import ACCES_ECRAN, Postes
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 MAX_JSON = 64 * 1024
 MAX_UPLOAD = 200 * 1024 * 1024
+MAX_CONNEXIONS = 50        # connexions distantes simultanées ; les locales (écran) ne comptent pas
+DELAI_SOCKET = 30          # secondes d'inactivité avant fermeture d'une connexion
+MAX_ECRITURES_MINUTE = 60  # par poste
+MAX_AUTORISER_MINUTE = 10  # par adresse
+MAX_SESSION_MINUTE = 5     # par adresse
+CSP = ("default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; "
+       "base-uri 'none'; form-action 'self'")
+journal_technique = logging.getLogger("patiento")
+
+
+def adresse_locale(adresse, locales):
+    """Une adresse IPv4 reçue en IPv6 (::ffff:127.0.0.1) compte comme l'IPv4."""
+    return adresse.removeprefix("::ffff:") in locales or adresse in locales
 
 
 class Application:
@@ -45,6 +60,20 @@ class Application:
         self.adresses_locales = tuple(adresses_locales)
         self.port = port
         self.port_https = port_https
+        self._passages = {}
+        self._verrou_passages = threading.Lock()
+
+    def limite_atteinte(self, cle, maximum):
+        """Vrai si `cle` a déjà fait `maximum` requêtes dans la dernière minute (sinon la compte)."""
+        maintenant = time.monotonic()
+        with self._verrou_passages:
+            passages = self._passages.setdefault(cle, deque())
+            while passages and passages[0] < maintenant - 60:
+                passages.popleft()
+            if len(passages) >= maximum:
+                return True
+            passages.append(maintenant)
+            return False
 
     def _secret(self):
         """Clé du jeton anti-CSRF : DATA/secret, droits 600, créée au premier démarrage."""
@@ -100,15 +129,20 @@ def fichier_sur(base, relatif):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Patiento/1.0"
+    server_version = "Patiento"
+    sys_version = ""
+    timeout = DELAI_SOCKET
     app: Application = None  # type: ignore
+
+    def version_string(self):
+        return self.server_version
 
     # Journal minimal : jamais de corps de requête, donc jamais de nom de patient.
     def log_message(self, fmt, *args):
         pass
 
     def log_error(self, fmt, *args):
-        sys.stderr.write(f"{self.command} {urlparse(self.path).path} : {fmt % args}\n")
+        journal_technique.warning("%s %s : %s", getattr(self, "command", "-"), urlparse(getattr(self, "path", "")).path, fmt % args)
 
     # -- réponses -----------------------------------------------------------
     def envoyer(self, code, corps, type_mime="application/json; charset=utf-8", entetes=None):
@@ -120,6 +154,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", type_mime)
         self.send_header("Content-Length", str(len(corps)))
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        if type_mime.startswith("text/html"):
+            self.send_header("Content-Security-Policy", CSP)
+        if "Cache-Control" not in (entetes or {}) and not type_mime.startswith(("text/", "image/", "font/")):
+            self.send_header("Cache-Control", "no-store")
         for cle, valeur in (entetes or {}).items():
             self.send_header(cle, valeur)
         self.end_headers()
@@ -156,15 +195,20 @@ class Handler(BaseHTTPRequestHandler):
     def _hote(self):
         h = (self.headers.get("Host") or "").strip().lower()
         if h.startswith("["):
-            return h[1:h.find("]")] if "]" in h else h
-        return h.rsplit(":", 1)[0] if h.count(":") == 1 else h
+            fin = h.find("]")
+            reste = h[fin + 1:] if fin > 0 else "?"
+            return h[1:fin] if reste == "" or (reste[0] == ":" and reste[1:].isdigit()) else ""
+        if h.count(":") == 1:
+            hote, port = h.split(":")
+            return hote if port.isdigit() else ""
+        return h
 
     def _local(self):
-        return self.client_address[0] in self.app.adresses_locales
+        return adresse_locale(self.client_address[0], self.app.adresses_locales)
 
     def _hote_valide(self):
         h = self._hote()
-        return (h == self.connection.getsockname()[0].lower()
+        return h != "" and (h == self.connection.getsockname()[0].lower()
                 or (self._local() and h in ("localhost", "127.0.0.1", "::1"))
                 or h in self.app.noms or h in self.app.hotes)
 
@@ -304,7 +348,7 @@ class Handler(BaseHTTPRequestHandler):
             acces = ACCES_ECRAN
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Cache-Control", "no-store")
         self.send_header("X-Accel-Buffering", "no")
         self.end_headers()
         vu, signature, dernier_envoi = -1, None, 0
@@ -314,7 +358,10 @@ class Handler(BaseHTTPRequestHandler):
                     if self.app.store.version == vu:
                         self.app.store.cond.wait(timeout=5)
                 # L'accès est relu à chaque réveil : révocation et verrouillage coupent l'envoi.
-                courant = self._acces()
+                try:
+                    courant = self._acces()
+                except Refus:
+                    return  # l'accès n'est plus valable : on termine sans écrire dans le flux
                 if courant is None:
                     return
                 if vue == "ecran":
@@ -384,12 +431,16 @@ class Handler(BaseHTTPRequestHandler):
             raise Refus(403, "Hôte non autorisé.")
         if chemin == "/api/autoriser":  # public : pas de jeton, mais origine et JSON contrôlés
             self._controler_origine()
+            if self.app.limite_atteinte(("autoriser", self.client_address[0]), MAX_AUTORISER_MINUTE):
+                raise Refus(429, "Trop d'essais : réessayez dans une minute.")
             if self._type_contenu() != "application/json":
                 raise Refus(415, "Le contenu doit être du JSON.")
             return self.autoriser(self.json_recu())
         acces = self._acces(toucher=True)
         roles = ROLES_POST.get(chemin, ())
         self._exiger(acces, roles)
+        if self.app.limite_atteinte(("ecritures", acces.poste_id), MAX_ECRITURES_MINUTE):
+            raise Refus(429, "Trop de requêtes : patientez une minute.")
         self._controler_origine()
         televersement = chemin == "/api/diaporama"
         type_contenu = self._type_contenu()
@@ -466,6 +517,8 @@ class Handler(BaseHTTPRequestHandler):
             "Set-Cookie": self._cookie_ecrire("patiento_poste", jeton, 2 * 365 * 86400)})
 
     def session(self, acces, chemin, d):
+        if self.app.limite_atteinte(("session", self.client_address[0]), MAX_SESSION_MINUTE):
+            raise Refus(429, "Trop d'essais : réessayez dans une minute.")
         p = self.app.postes
         with p.verrou:
             partage = p.donnees["postes"].get(acces.poste_id, {}).get("partage")
@@ -574,9 +627,6 @@ class RedirectionHttps(Handler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
-    def _local(self):
-        return self.client_address[0] in self.app.adresses_locales
-
     def do_GET(self):
         chemin = urlparse(self.path).path.rstrip("/") or "/"
         if self._local() or chemin in self.LIBRES or chemin.startswith("/static/"):
@@ -597,8 +647,40 @@ class RedirectionHttps(Handler):
         return self._rediriger()
 
 
-class ServeurHttps(ThreadingHTTPServer):
+class ServeurLimite(ThreadingHTTPServer):
+    """Serveur qui plafonne les connexions distantes simultanées (l'écran local reste servi)."""
+
     daemon_threads = True
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._actives = 0
+        self._verrou_actives = threading.Lock()
+
+    def process_request(self, request, client_address):
+        locale = adresse_locale(client_address[0], self.RequestHandlerClass.app.adresses_locales)
+        with self._verrou_actives:
+            if not locale and self._actives >= MAX_CONNEXIONS:
+                self.shutdown_request(request)
+                return
+            if not locale:
+                self._actives += 1
+        super().process_request(request, client_address)  # le compteur baisse à la fin du fil
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            locale = adresse_locale(client_address[0], self.RequestHandlerClass.app.adresses_locales)
+            self._liberer(locale)
+
+    def _liberer(self, locale):
+        if not locale:
+            with self._verrou_actives:
+                self._actives -= 1
+
+
+class ServeurHttps(ServeurLimite):
 
     def finish_request(self, request, client_address):
         # Négociation TLS dans le fil de la connexion, pour qu'un client lent ne bloque pas les autres.

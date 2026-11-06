@@ -37,7 +37,7 @@ class Journal:
         try:
             self.logger.info(json.dumps(ligne, ensure_ascii=False))
         except OSError as exc:
-            print(f"Journal : écriture impossible ({exc.strerror}).", file=sys.stderr, flush=True)
+            logging.getLogger("patiento").warning("Journal : écriture impossible (%s).", exc.strerror)
 
     def lire(self, limite=200):
         """Les `limite` dernières lignes, la plus récente d'abord."""

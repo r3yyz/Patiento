@@ -16,17 +16,17 @@ Variables d'environnement :
   APPEL_PORT_HTTPS port HTTPS (défaut 443), utilisé si data/tls/serveur.crt et serveur.key existent
 """
 
+import logging
 import os
 import shutil
 import ssl
 import sys
 import threading
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from patiento.etat import Voix
 from patiento.postes import creer_code_admin
-from patiento.http import Application, Handler, RedirectionHttps, ServeurHttps
+from patiento.http import Application, Handler, RedirectionHttps, ServeurHttps, ServeurLimite
 
 APP_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("APPEL_DATA", APP_DIR / "data")).resolve()
@@ -45,6 +45,7 @@ def ouvrir(classe, port, handler, variable="APPEL_PORT"):
 
 
 def main():
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     if "--code-admin" in sys.argv[1:]:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         print(creer_code_admin(DATA_DIR))
@@ -67,11 +68,11 @@ def main():
         https = ouvrir(ServeurHttps, PORT_HTTPS, Handler, "APPEL_PORT_HTTPS")
         https.socket = contexte.wrap_socket(https.socket, server_side=True, do_handshake_on_connect=False)
         threading.Thread(target=https.serve_forever, daemon=True).start()
-        serveur = ouvrir(ThreadingHTTPServer, PORT, RedirectionHttps)
+        serveur = ouvrir(ServeurLimite, PORT, RedirectionHttps)
         print(f"Patiento en écoute sur https://{HOST}:{PORT_HTTPS}, et sur http://{HOST}:{PORT} "
               f"pour l'écran local (données : {DATA_DIR})", flush=True)
     else:
-        serveur = ouvrir(ThreadingHTTPServer, PORT, Handler)
+        serveur = ouvrir(ServeurLimite, PORT, Handler)
         print(f"Patiento en écoute sur http://{HOST}:{PORT}  (données : {DATA_DIR})", flush=True)
     serveur.daemon_threads = True
     try:

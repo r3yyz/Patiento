@@ -3,6 +3,7 @@
 import copy
 import io
 import json
+import logging
 import os
 import re
 import threading
@@ -14,6 +15,8 @@ from datetime import date
 from pathlib import Path
 
 from .conversion import nettoyer_diapos
+
+journal_technique = logging.getLogger("patiento")
 
 CIVILITES = {"Mme": ("Madame", "attendue"), "M.": ("Monsieur", "attendu")}
 NOM_VALIDE = re.compile(r"^[^\W\d_](?:[^\W\d_]|[ '’.\-]){0,39}$")
@@ -56,10 +59,9 @@ class Voix:
         try:
             from piper import PiperVoice  # type: ignore
             self.voice = PiperVoice.load(modele)
-            print(f"Voix chargée : {Path(modele).name}", flush=True)
-        except Exception as exc:  # noqa: BLE001
-            print(f"Voix indisponible ({exc}) : la synthèse du navigateur sera utilisée.",
-                  flush=True)
+            journal_technique.info("Voix chargée : %s", Path(modele).name)
+        except (ImportError, OSError, ValueError, RuntimeError) as exc:  # Piper est facultatif
+            journal_technique.warning("Voix indisponible (%s) : la synthèse du navigateur sera utilisée.", exc)
 
     @property
     def active(self):
@@ -85,7 +87,7 @@ def charger_config(fichier):
         try:
             config.update(json.loads(fichier.read_text(encoding="utf-8")))
         except (OSError, ValueError) as exc:
-            print(f"config.json illisible ({exc}), valeurs par défaut utilisées.", flush=True)
+            journal_technique.warning("config.json illisible (%s), valeurs par défaut utilisées.", exc)
     return config
 
 

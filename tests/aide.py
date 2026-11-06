@@ -4,24 +4,28 @@ import http.client
 import json
 import tempfile
 import threading
-from http.server import ThreadingHTTPServer
-
-from patiento.http import Application, Handler
+from patiento.http import Application, Handler, ServeurLimite
 
 JSON = {"Content-Type": "application/json"}
 
 
 class ServeurTest:
-    def __init__(self, locaux=True):
+    def __init__(self, locaux=True, handler=Handler, delai=None, adresses=None):
         self.locaux = locaux
+        self.handler = handler
+        self.delai = delai
+        self.adresses = adresses
 
     def __enter__(self):
         self._dossier = tempfile.TemporaryDirectory()
-        adresses = ("127.0.0.1", "::1") if self.locaux else ()
+        adresses = self.adresses or (("127.0.0.1", "::1") if self.locaux else ())
         self.app = Application(self._dossier.name, adresses_locales=adresses)
         # Classe dérivée : chaque serveur de test a sa propre application.
-        gestionnaire = type("HandlerTest", (Handler,), {"app": self.app})
-        self.serveur = ThreadingHTTPServer(("127.0.0.1", 0), gestionnaire)
+        attributs = {"app": self.app}
+        if self.delai:
+            attributs["timeout"] = self.delai
+        gestionnaire = type("HandlerTest", (self.handler,), attributs)
+        self.serveur = ServeurLimite(("127.0.0.1", 0), gestionnaire)
         self.serveur.daemon_threads = True
         self.port = self.serveur.server_address[1]
         threading.Thread(target=self.serveur.serve_forever, daemon=True).start()

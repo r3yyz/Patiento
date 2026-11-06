@@ -8,6 +8,7 @@ en mémoire : ils disparaissent au redémarrage.
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
@@ -95,8 +96,8 @@ class Postes:
         except (OSError, ValueError, AttributeError):
             # Jamais écrasé : sans lecture fiable, aucun poste n'est reconnu.
             self.lecture_seule = True
-            print(f"postes.json est illisible : aucun poste autorisé, fichier conservé tel quel ({self.fichier}).",
-                  file=sys.stderr, flush=True)
+            logging.getLogger("patiento").warning(
+                "postes.json est illisible : aucun poste autorisé, fichier conservé tel quel (%s).", self.fichier)
 
     def _ecrire(self):
         if self.lecture_seule:
