@@ -80,7 +80,8 @@ if [[ -n "$CERTIFICAT$CLE" ]]; then
   fi
 fi
 if [[ -n "$RESEAU" ]]; then
-  python3 -c 'import ipaddress,sys; ipaddress.ip_network(sys.argv[1])' "$RESEAU" 2>/dev/null \
+  # Python n'est pas encore installé ici ; nft -c valide ensuite l'adresse elle-même.
+  [[ "$RESEAU" =~ ^[0-9a-fA-F:.]+/[0-9]{1,3}$ ]] \
     || arret "--reseau attend un réseau au format CIDR (ex. 192.168.1.0/24)."
 fi
 install -d -m 755 /etc/patiento
