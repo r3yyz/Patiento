@@ -6,11 +6,18 @@
 #     --certificat X --cle Y   certificat HTTPS fourni par l'établissement
 #                              (sinon : autorité locale générée automatiquement)
 #     --reseau CIDR            n'accepter les ports 80 et 443 que depuis ce réseau (ex. 192.168.1.0/24)
+#     --tous-reseaux           ouvrir les ports 80 et 443 à tous les réseaux (annule --reseau)
+#     --hote NOM               nom DNS d'un certificat d'établissement, accepté en plus de l'adresse
+#                              (répétable ; sinon les envois de formulaires sont refusés sous ce nom)
 #     --garder-swap            ne pas désactiver le swap disque (sinon : zram)
+#     --sans-garder-swap       désactiver le swap disque (annule --garder-swap)
 #     --sans-pare-feu          ne pas installer le pare-feu (machine partagée avec d'autres services)
+#     --avec-pare-feu          installer le pare-feu (annule --sans-pare-feu)
 #
 # Relancer le script met à jour l'application sans toucher aux données (configuration,
 # diaporama, certificats, postes autorisés) ni à la voix Piper déjà installée.
+# Les options --reseau, --hote, --garder-swap et --sans-pare-feu sont mémorisées dans
+# /etc/patiento/options et reprises au passage suivant ; une option passée remplace la valeur mémorisée.
 set -euo pipefail
 
 ETAPE="démarrage"
@@ -25,16 +32,22 @@ SVC_USER=appel
 ECRAN_USER=patiento-ecran
 PORT="${APPEL_PORT:-80}"
 AVEC_VOIX=0
-GARDER_SWAP=0
-SANS_PAREFEU=0
+GARDER_SWAP=""    # vide = non précisé : on reprend la valeur mémorisée
+SANS_PAREFEU=""
 CERTIFICAT=""
 CLE=""
 RESEAU=""
+HOTE=""
+OPTIONS_FICHIER=/etc/patiento/options
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --avec-voix) AVEC_VOIX=1 ;;
     --garder-swap) GARDER_SWAP=1 ;;
+    --sans-garder-swap) GARDER_SWAP=0 ;;
     --sans-pare-feu) SANS_PAREFEU=1 ;;
+    --avec-pare-feu) SANS_PAREFEU=0 ;;
+    --tous-reseaux) RESEAU="tous" ;;
+    --hote) [[ -n "${2:-}" ]] || arret "--hote attend un nom."; HOTE="${HOTE:+$HOTE,}$2"; shift ;;
     --certificat) CERTIFICAT="${2:-}"; shift ;;
     --cle) CLE="${2:-}"; shift ;;
     --reseau) RESEAU="${2:-}"; shift ;;
@@ -43,6 +56,22 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 [[ $EUID -eq 0 ]] || arret "À lancer avec sudo."
+
+# Options mémorisées : fichier cle=valeur lu ligne à ligne et validé, jamais exécuté (pas de « source »).
+if [[ -f "$OPTIONS_FICHIER" ]]; then
+  while IFS='=' read -r cle valeur; do
+    case "$cle" in
+      reseau) [[ -z "$RESEAU" && "$valeur" =~ ^[0-9a-fA-F.:/]+$ ]] && RESEAU="$valeur" ;;
+      hote) [[ -z "$HOTE" && "$valeur" =~ ^[A-Za-z0-9.,-]+$ ]] && HOTE="$valeur" ;;
+      garder_swap) [[ -z "$GARDER_SWAP" && "$valeur" =~ ^[01]$ ]] && GARDER_SWAP="$valeur" ;;
+      sans_pare_feu) [[ -z "$SANS_PAREFEU" && "$valeur" =~ ^[01]$ ]] && SANS_PAREFEU="$valeur" ;;
+    esac
+  done < "$OPTIONS_FICHIER" || true
+fi
+[[ "$RESEAU" == "tous" ]] && RESEAU=""
+GARDER_SWAP="${GARDER_SWAP:-0}"
+SANS_PAREFEU="${SANS_PAREFEU:-0}"
+[[ "$HOTE" =~ ^[A-Za-z0-9.,-]*$ ]] || arret "--hote attend un nom DNS (lettres, chiffres, points, tirets)."
 
 if [[ -n "$CERTIFICAT$CLE" ]]; then
   [[ -s "$CERTIFICAT" && -s "$CLE" ]] || arret "--certificat et --cle doivent désigner deux fichiers existants."
@@ -54,6 +83,9 @@ if [[ -n "$RESEAU" ]]; then
   python3 -c 'import ipaddress,sys; ipaddress.ip_network(sys.argv[1])' "$RESEAU" 2>/dev/null \
     || arret "--reseau attend un réseau au format CIDR (ex. 192.168.1.0/24)."
 fi
+install -d -m 755 /etc/patiento
+printf 'reseau=%s\nhote=%s\ngarder_swap=%s\nsans_pare_feu=%s\n' "$RESEAU" "$HOTE" "$GARDER_SWAP" "$SANS_PAREFEU" > "$OPTIONS_FICHIER"
+chmod 644 "$OPTIONS_FICHIER"
 
 # Voix Piper : modèle sur une révision fixe, empreintes contrôlées avant usage.
 VOIX_NOM=fr_FR-siwis-medium
@@ -103,6 +135,8 @@ find "$APP_DIR" -name __pycache__ -prune -exec rm -rf {} +
 
 PYTHON=/usr/bin/python3
 ENV_VOIX=""
+ENV_HOTES=""
+[[ -n "$HOTE" ]] && ENV_HOTES="Environment=APPEL_HOTES=$HOTE"
 if [[ $AVEC_VOIX -eq 1 ]]; then
   etape "Voix française (Piper)"
   case "$ARCH" in amd64|arm64) ;; *) arret "Voix Piper : architecture $ARCH non prise en charge (amd64 et arm64)." ;; esac
@@ -174,6 +208,7 @@ User=$SVC_USER
 Environment=APPEL_PORT=$PORT
 Environment=APPEL_DATA=$DATA_DIR
 Environment=APPEL_ISOLATION=obligatoire
+$ENV_HOTES
 Environment=HOME=$DATA_DIR
 $ENV_VOIX
 ExecStart=$PYTHON $APP_DIR/server.py
@@ -234,6 +269,7 @@ StandardInput=tty-fail
 StandardOutput=journal
 StandardError=journal
 Environment=WLR_LIBINPUT_NO_DEVICES=1
+LimitCORE=0
 # « + » : hors session PAM. La session de cage n'est active que si son terminal est au premier plan.
 ExecStartPre=+/bin/sh -c 'until curl -fs -o /dev/null http://localhost:$PORT/ecran; do sleep 2; done'
 ExecStartPre=+/usr/bin/chvt 7
@@ -342,7 +378,7 @@ install -d -m 755 /etc/patiento
   echo "    udp dport 68 accept"
   echo "    udp dport 546 accept"
   [[ -n "$SSH_PORT" ]] && echo "    tcp dport { $SSH_PORT } accept"
-  echo "    $FILTRE_RESEAU tcp dport { 80, 443 } accept"
+  echo "    $FILTRE_RESEAU tcp dport { $PORT, 443 } accept"
   echo "  }"
   echo "}"
 } > /etc/patiento/pare-feu.nft
