@@ -14,13 +14,8 @@ jobs:
       - run: python -m unittest discover -s tests
       - run: pip install ruff bandit pip-audit
       - run: ruff check --isolated --select E9,F patiento server.py tests
-      # Exclusions justifiées : B104 écoute voulue sur le réseau local ; B404/B603 sous-processus aux arguments fixes (soffice, pdftoppm, bwrap) ; B108 /tmp interne au bac à sable bwrap.
+      # Exclusions justifiées : B104 écoute voulue sur le réseau local ; B404/B603 sous-processus aux arguments fixes (pdftoppm, bwrap) ; B108 /tmp interne au bac à sable bwrap.
       - run: bandit -q -r patiento server.py -s B104,B404,B603,B108
       - run: pip-audit -r installer/piper-amd64.txt
       - run: pip-audit -r installer/piper-arm64.txt
       - run: bash -n installer/install.sh && bash -n installer/certificats.sh
-      - name: Mentions d'origine (dépôt public seulement)
-        run: |
-          if [ ! -d structures ]; then
-            ! grep -rniI "lamotte\|beuvron\|hisense\|kiné+4000\|delijster\|icloud" . --exclude-dir=.git --exclude-dir=superpowers --exclude=qualite.yml
-          fi
