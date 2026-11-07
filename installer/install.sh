@@ -7,6 +7,7 @@
 #                              (sinon : autorité locale générée automatiquement)
 #     --reseau CIDR            n'accepter les ports 80 et 443 que depuis ce réseau (ex. 192.168.1.0/24)
 #     --garder-swap            ne pas désactiver le swap disque (sinon : zram)
+#     --sans-pare-feu          ne pas installer le pare-feu (machine partagée avec d'autres services)
 #
 # Relancer le script met à jour l'application sans toucher aux données (configuration,
 # diaporama, certificats, postes autorisés) ni à la voix Piper déjà installée.
@@ -25,6 +26,7 @@ ECRAN_USER=patiento-ecran
 PORT="${APPEL_PORT:-80}"
 AVEC_VOIX=0
 GARDER_SWAP=0
+SANS_PAREFEU=0
 CERTIFICAT=""
 CLE=""
 RESEAU=""
@@ -32,6 +34,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --avec-voix) AVEC_VOIX=1 ;;
     --garder-swap) GARDER_SWAP=1 ;;
+    --sans-pare-feu) SANS_PAREFEU=1 ;;
     --certificat) CERTIFICAT="${2:-}"; shift ;;
     --cle) CLE="${2:-}"; shift ;;
     --reseau) RESEAU="${2:-}"; shift ;;
@@ -296,6 +299,13 @@ else
 fi
 
 etape "Pare-feu"
+if [[ $SANS_PAREFEU -eq 1 ]]; then
+  # Une installation précédente a pu poser le pare-feu : l'option doit aussi l'enlever.
+  systemctl disable --now patiento-parefeu 2>/dev/null || true
+  rm -f /etc/systemd/system/patiento-parefeu.service /etc/patiento/pare-feu.nft
+  systemctl daemon-reload
+  echo "Pare-feu non installé (--sans-pare-feu) : à gérer par ailleurs sur cette machine."
+else
 # Table « inet patiento » seule : /etc/nftables.conf et les autres règles ne sont pas touchés.
 SSH_PORT=""
 # Sur Ubuntu, SSH peut être activé par socket : ssh.service reste alors inactif tant que personne ne se connecte.
@@ -349,6 +359,7 @@ UNIT
 systemctl daemon-reload
 systemctl enable patiento-parefeu
 systemctl restart patiento-parefeu
+fi
 
 etape "Contrôle de l'isolation des conversions"
 # /lib et /lib64 sont des liens vers /usr : sans eux le chargeur dynamique est introuvable.
