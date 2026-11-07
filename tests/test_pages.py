@@ -2,7 +2,8 @@ import json
 import time
 import unittest
 
-from tests.aide import JSON, ServeurTest, evenement
+from patiento import VERSION
+from tests.aide import ServeurTest, evenement
 
 
 def moi(s, h):
@@ -15,7 +16,7 @@ class TestEtatPourLesPages(unittest.TestCase):
             s.app.store.appeler("1", "M.", "Petit", "")
             s.app.store.avancer()
             etat = json.loads(s.requete("GET", "/api/etat")[2])
-            self.assertTrue(etat["version_application"].startswith("1."))
+            self.assertEqual(etat["version_application"], VERSION)
             self.assertIs(etat["verrouille"], False)
             self.assertEqual(etat["actuel"]["suite"], " est attendu en salle 1")
 
