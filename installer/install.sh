@@ -234,7 +234,9 @@ StandardInput=tty-fail
 StandardOutput=journal
 StandardError=journal
 Environment=WLR_LIBINPUT_NO_DEVICES=1
-ExecStartPre=/bin/sh -c 'until curl -fs -o /dev/null http://localhost:$PORT/ecran; do sleep 2; done'
+# « + » : hors session PAM. La session de cage n'est active que si son terminal est au premier plan.
+ExecStartPre=+/bin/sh -c 'until curl -fs -o /dev/null http://localhost:$PORT/ecran; do sleep 2; done'
+ExecStartPre=+/usr/bin/chvt 7
 ExecStart=/usr/bin/cage -s -- $CHROMIUM --kiosk --ozone-platform=wayland --noerrdialogs --disable-infobars \\
   --no-first-run --disable-session-crashed-bubble --disable-features=Translate --password-store=basic \\
   --autoplay-policy=no-user-gesture-required --check-for-update-interval=31536000 \\
