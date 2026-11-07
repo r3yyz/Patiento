@@ -238,7 +238,7 @@ Environment=WLR_LIBINPUT_NO_DEVICES=1
 ExecStartPre=+/bin/sh -c 'until curl -fs -o /dev/null http://localhost:$PORT/ecran; do sleep 2; done'
 ExecStartPre=+/usr/bin/chvt 7
 ExecStart=/usr/bin/cage -s -- $CHROMIUM --kiosk --ozone-platform=wayland --noerrdialogs --disable-infobars \\
-  --no-first-run --disable-session-crashed-bubble --disable-features=Translate --password-store=basic \\
+  --no-first-run --disable-session-crashed-bubble --lang=fr --accept-lang=fr --disable-features=Translate --password-store=basic \\
   --autoplay-policy=no-user-gesture-required --check-for-update-interval=31536000 \\
   --user-data-dir=/var/lib/$ECRAN_USER/profil http://localhost:$PORT/ecran
 Restart=always
@@ -250,6 +250,12 @@ UNIT
 systemctl set-default multi-user.target
 systemctl daemon-reload
 systemctl enable patiento-kiosque
+
+# Politique Chromium, valable pour toute la machine : la traduction enverrait à Google le contenu de l'écran, noms compris.
+install -d -m 755 /etc/chromium/policies/managed
+cat > /etc/chromium/policies/managed/patiento.json <<'POLITIQUE'
+{"TranslateEnabled": false, "MetricsReportingEnabled": false}
+POLITIQUE
 
 etape "Allumage et extinction de la TV"
 install -m 755 "$APP_SRC/installer/patiento-tv" /usr/local/sbin/patiento-tv
