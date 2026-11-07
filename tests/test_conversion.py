@@ -47,7 +47,7 @@ class TestIsolation(unittest.TestCase):
         travail = Path("/tmp/travail-x")
         with mock.patch("shutil.which", return_value="/usr/bin/bwrap"):
             c = commande_isolee(["pdftoppm", "a.pdf"], travail)
-        self.assertEqual(c[0], "/usr/bin/bwrap")
+        self.assertEqual(c[:2], ["/usr/bin/bwrap", "--ambient-caps=-all"])  # setpriv simulé par le même chemin
         self.assertIn("--unshare-net", c)
         self.assertEqual(c.count("--bind"), 1)
         i = c.index("--bind")

@@ -37,7 +37,9 @@ def commande_isolee(commande, travail, exiger=False):
         journal_technique.warning("bubblewrap absent : conversion sans isolation.")
         return list(commande)
     travail = str(travail)
-    isole = [bwrap, "--unshare-net", "--unshare-pid", "--die-with-parent", "--new-session",
+    # bwrap refuse de démarrer avec des capacités ambiantes (CAP_NET_BIND_SERVICE du service) : on les retire.
+    retirer = [setpriv, "--ambient-caps=-all"] if (setpriv := shutil.which("setpriv")) else []
+    isole = retirer + [bwrap, "--unshare-net", "--unshare-pid", "--die-with-parent", "--new-session",
              "--ro-bind", "/usr", "/usr", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
              "--bind", travail, travail, "--chdir", travail]
     for lien in ("/bin", "/lib", "/lib64", "/sbin"):  # liens symboliques de usr-merge

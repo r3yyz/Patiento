@@ -157,7 +157,7 @@ UNIT
 
 etape "Service"
 # Écarts au durcissement de base, nécessaires à bubblewrap (conversion isolée) :
-#  - @mount, pivot_root, unshare, setns, capset : création du bac à sable (espaces de noms) ;
+#  - @mount (qui contient pivot_root, unshare et setns ; capset est déjà dans @system-service) : création du bac à sable ;
 #  - AF_NETLINK : bwrap --unshare-net configure l'interface locale du nouvel espace réseau.
 # Pas de RestrictNamespaces ni de PrivateUsers : ils empêcheraient bwrap de créer ses espaces de noms.
 cat > /etc/systemd/system/patiento.service <<UNIT
@@ -185,7 +185,6 @@ ReadWritePaths=$DATA_DIR
 MemoryMax=2G
 SystemCallArchitectures=native
 SystemCallFilter=@system-service @mount
-SystemCallFilter=pivot_root unshare setns capset
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 LimitCORE=0
 UMask=0027
@@ -352,7 +351,10 @@ systemctl enable patiento-parefeu
 systemctl restart patiento-parefeu
 
 etape "Contrôle de l'isolation des conversions"
-if ! runuser -u "$SVC_USER" -- bwrap --unshare-net --unshare-pid --ro-bind /usr /usr --proc /proc --dev /dev true 2>/dev/null; then
+# /lib et /lib64 sont des liens vers /usr : sans eux le chargeur dynamique est introuvable.
+LIENS=()
+for l in /bin /lib /lib64 /sbin; do [[ -L $l ]] && LIENS+=(--symlink "$(readlink "$l")" "$l"); done
+if ! runuser -u "$SVC_USER" -- bwrap --unshare-net --unshare-pid --ro-bind /usr /usr "${LIENS[@]}" --proc /proc --dev /dev true 2>/dev/null; then
   echo "ATTENTION : bubblewrap ne démarre pas pour l'utilisateur du service (espaces de noms utilisateur interdits ?)." >&2
   echo "  La conversion des diaporamas sera refusée tant que ce n'est pas corrigé." >&2
 fi
