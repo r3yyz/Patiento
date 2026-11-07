@@ -14,6 +14,11 @@ class TestAppels(unittest.TestCase):
         self.addCleanup(self._d.cleanup)
         self.s = Store(Voix(""), self._d.name)
 
+    def test_civilite_ignoree_hors_format_civilite(self):
+        self.s.definir_reglages({"format_appel": "initiale_nom"})
+        self.s.appeler("1", {"x": "y" * 1000}, "Martin", "J")
+        self.assertEqual(self.s.attente[0]["civilite"], "")
+
     def test_noms_unicode(self):
         for nom in NOMS:
             self.s.appeler("1", "Mme", nom, "")

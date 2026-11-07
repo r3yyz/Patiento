@@ -73,6 +73,8 @@ def main():
               f"pour l'écran local (données : {DATA_DIR})", flush=True)
     else:
         serveur = ouvrir(ServeurLimite, PORT, Handler)
+        print("ATTENTION : pas de certificat HTTPS (tls/serveur.crt et serveur.key) : le code d'autorisation "
+              "et le cookie circulent en clair. À réserver à un essai.", flush=True)
         print(f"Patiento en écoute sur http://{HOST}:{PORT}  (données : {DATA_DIR})", flush=True)
     serveur.daemon_threads = True
     try:

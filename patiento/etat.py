@@ -146,10 +146,15 @@ class Store:
         self.version += 1
         self.cond.notify_all()
 
-    def _enregistrer(self):
+    def _enregistrer(self, config=None):
+        """Écrit `config` (par défaut la configuration en cours). Les modifications écrivent
+        d'abord leur copie, puis la mettent en mémoire : un échec d'écriture n'applique rien."""
         self.data_dir.mkdir(parents=True, exist_ok=True)
         tmp = self.config_file.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.config, ensure_ascii=False, indent=2), encoding="utf-8")
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(json.dumps(self.config if config is None else config, ensure_ascii=False, indent=2))
+            f.flush()
+            os.fsync(f.fileno())
         os.chmod(tmp, 0o640)
         os.replace(tmp, self.config_file)
 
@@ -294,6 +299,8 @@ class Store:
             if self._salle(salle) is None:
                 raise ValueError("Salle inconnue.")
             textes = composer_appel(format_appel, civilite, nom, precision, numero, prononciation, salle)
+            if format_appel != "civilite_nom":
+                civilite = ""  # champ inutilisé dans ce format : jamais conservé ni diffusé
             cle = (salle, textes["identite"])
             meme = lambda a: a and (a["salle"], a["identite"]) == cle
             for a in self.attente:
@@ -394,17 +401,19 @@ class Store:
                 raise ValueError("Date de fin invalide (format AAAA-MM-JJ).") from None
         with self.cond:
             aujourdhui = date.today().isoformat()
-            self.config["messages"] = [m for m in self.config["messages"]
-                                       if not m.get("jusqu_au") or m["jusqu_au"] >= aujourdhui]
-            self.config["messages"].append({"id": uuid.uuid4().hex[:8], "texte": texte,
-                                            "jusqu_au": jusqu_au})
-            self._enregistrer()
+            c = copy.deepcopy(self.config)
+            c["messages"] = [m for m in c["messages"] if not m.get("jusqu_au") or m["jusqu_au"] >= aujourdhui]
+            c["messages"].append({"id": uuid.uuid4().hex[:8], "texte": texte, "jusqu_au": jusqu_au})
+            self._enregistrer(c)
+            self.config = c
             self._change()
 
     def supprimer_message(self, message_id):
         with self.cond:
-            self.config["messages"] = [m for m in self.config["messages"] if m["id"] != message_id]
-            self._enregistrer()
+            c = copy.deepcopy(self.config)
+            c["messages"] = [m for m in c["messages"] if m["id"] != message_id]
+            self._enregistrer(c)
+            self.config = c
             self._change()
 
     def definir_salles(self, salles):
@@ -422,8 +431,10 @@ class Store:
         if not propres:
             raise ValueError("Il faut au moins une salle.")
         with self.cond:
-            self.config["salles"] = propres
-            self._enregistrer()
+            c = copy.deepcopy(self.config)
+            c["salles"] = propres
+            self._enregistrer(c)
+            self.config = c
             self._change()
 
     def definir_reglages(self, donnees):
@@ -436,7 +447,7 @@ class Store:
                 if cle in donnees:
                     try:
                         c[cle] = max(mini, min(maxi, int(donnees[cle])))
-                    except (TypeError, ValueError):
+                    except (TypeError, ValueError, OverflowError):
                         raise ValueError("Les durées doivent être des nombres entiers.") from None
             for cle, valeurs in CHOIX.items():
                 if cle in donnees:
@@ -456,9 +467,9 @@ class Store:
                 if not (HEURE_VALIDE.match(debut) and HEURE_VALIDE.match(fin)):
                     raise ValueError("Horaires invalides (format HH:MM).")
                 c["horaires"] = {"debut": debut, "fin": fin}
+            self._enregistrer(c)
             self.config = c
             self.audio.clear()  # le texte de l'annonce dépend du réglage
-            self._enregistrer()
             self._change()
 
     def supprimer_diaporama(self):

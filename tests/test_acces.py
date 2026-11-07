@@ -134,6 +134,27 @@ class TestPerimetre(unittest.TestCase):
             self.assertNotIn("vocal", etat["actuel"])
             self.assertEqual(len(etat["attente"]), 1)
 
+    def test_vue_ecran_refusee_admin_verrouille_ou_limite(self):
+        with ServeurTest(locaux=False) as s:
+            appeler(s, "1")
+            limite = s.autoriser("admin", ["2"])
+            partage = s.autoriser("admin", None, partage=True)
+            for h in (limite, partage):  # admin limité à une salle, admin partagé verrouillé
+                conn, r = s.flux(h, "/evenements?vue=ecran")
+                conn.close()
+                self.assertEqual(r.status, 403)
+            uid = s.app.postes.creer_utilisateur("Dr Test", None, "1234")
+            ouvert = s.ouvrir_session(partage, uid, "1234")
+            conn, r = s.flux(ouvert, "/evenements?vue=ecran")
+            try:
+                self.assertEqual(r.status, 200)
+                self.assertIn("Martin", evenement(r)["actuel"]["vocal"])
+                s.requete("POST", "/api/session/fin", "{}", ouvert)  # verrou en cours de flux
+                appeler(s, "2", "Durand")
+                self.assertIsNone(evenement(r))
+            finally:
+                conn.close()
+
     def test_vocal_selon_annonce(self):
         with ServeurTest() as s:
             appeler(s, "3")

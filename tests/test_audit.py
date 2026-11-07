@@ -75,3 +75,27 @@ class TestAudit(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestJournalRotation(unittest.TestCase):
+    def test_rotation_trente_jours_six_fichiers_mode_600(self):
+        import tempfile
+        from pathlib import Path
+        from logging.handlers import TimedRotatingFileHandler
+        from patiento.journal import Journal
+        with tempfile.TemporaryDirectory() as d:
+            j = Journal(d)
+            try:
+                g = j.logger.handlers[0]
+                self.assertIsInstance(g, TimedRotatingFileHandler)
+                self.assertEqual((g.interval, g.backupCount), (30 * 86400, 6))
+                j.ecrire("Poste", "Dr Test", "appel", "1")
+                g.doRollover()
+                j.ecrire("Poste", "Dr Test", "rappel", "1")
+                tournes = list(Path(d).glob("journal.log.*"))
+                self.assertEqual(len(tournes), 1)
+                for f in tournes + [Path(d) / "journal.log"]:
+                    self.assertEqual(stat.S_IMODE(os.stat(f).st_mode), 0o600, f.name)
+                self.assertEqual([e["action"] for e in j.lire()], ["rappel", "appel"])
+            finally:
+                j.fermer()

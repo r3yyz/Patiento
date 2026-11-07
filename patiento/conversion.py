@@ -97,6 +97,11 @@ def convertir_diaporama(slides_dir, source, nom_origine, sur_etat, sur_fin):
         sur_etat("erreur", f"Outil manquant sur le serveur : {exc.filename}")
     except subprocess.TimeoutExpired:
         sur_etat("erreur", "La conversion a pris trop de temps.")
+    except subprocess.CalledProcessError as exc:  # jamais la commande ni les chemins dans le message
+        sortie = (exc.stderr or b"").decode("utf-8", "replace")
+        journal_technique.warning("pdftoppm a échoué (code %s).", exc.returncode)
+        sur_etat("erreur", "L'isolation de la conversion a échoué sur le serveur." if "bwrap" in sortie
+                 else "Le PDF est illisible, protégé ou corrompu.")
     except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
         sur_etat("erreur", f"Échec de la conversion : {exc}")
     except Exception:  # noqa: BLE001  filet : l'état ne doit jamais rester « en_cours »

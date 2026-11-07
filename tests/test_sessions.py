@@ -39,6 +39,11 @@ class TestSessions(unittest.TestCase):
         self.assertFalse(a.verrouille)
         self.assertEqual((a.utilisateur, a.salles), ("Dr Test", frozenset({"2"})))
 
+    def test_changer_le_code_ferme_les_sessions(self):
+        s = self.p.ouvrir_session(self.jeton, self.uid, "1234")
+        self.p.definir_code(self.uid, "5678")
+        self.assertTrue(self.p.acces(self.jeton, s).verrouille)
+
     def test_inactivite_et_toucher(self):
         s = self.p.ouvrir_session(self.jeton, self.uid, "1234")
         self.h.t += 4 * 60

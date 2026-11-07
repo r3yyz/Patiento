@@ -92,6 +92,23 @@ class TestDepot(unittest.TestCase):
             self.attendre(s)
 
 
+class TestMessageSansChemin(unittest.TestCase):
+    def test_echec_pdftoppm_sans_commande_ni_chemin(self):
+        racine = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, racine, True)
+        travail = racine / "t"
+        travail.mkdir()
+        source = travail / "source.pdf"
+        source.write_bytes(pdf(1))
+        messages = []
+        erreur = subprocess.CalledProcessError(1, ["pdftoppm", str(source)], stderr=b"bwrap: Can't mount /secret")
+        with mock.patch("subprocess.run", side_effect=erreur), mock.patch("shutil.which", return_value=None):
+            convertir_diaporama(racine / "d", source, "a.pdf", lambda e, m: messages.append(m), None)
+        self.assertIn("isolation", messages[-1])
+        self.assertNotIn(str(racine), messages[-1])
+        self.assertNotIn("pdftoppm", messages[-1])
+
+
 class TestPlafondPages(unittest.TestCase):
     def test_101_pages_refuse_sans_pdftoppm(self):
         racine = Path(tempfile.mkdtemp())
@@ -153,6 +170,19 @@ class TestEtatJamaisBloque(unittest.TestCase):
                 self.assertEqual(s.requete("POST", "/api/diaporama", PNG, entetes)[0], 400)
             self.assertEqual(s.app.store.conversion["etat"], "erreur")
             self.assertEqual(list(Path(s._dossier.name).glob("conversion-*")), [])
+            self.assertEqual(s.requete("POST", "/api/diaporama", PNG, entetes)[0], 202)
+            for _ in range(100):
+                if s.app.store.conversion["etat"] != "en_cours":
+                    break
+                time.sleep(0.1)
+
+    def test_disque_plein_avant_reception_ne_bloque_pas(self):
+        with ServeurTest(locaux=False) as s:
+            h = s.autoriser("secretariat")
+            entetes = {**h, "X-Nom-Fichier": "a.png", "Content-Type": "application/octet-stream"}
+            with mock.patch("tempfile.mkdtemp", side_effect=OSError("disque plein")):
+                self.assertEqual(s.requete("POST", "/api/diaporama", PNG, entetes)[0], 500)
+            self.assertEqual(s.app.store.conversion["etat"], "erreur")
             self.assertEqual(s.requete("POST", "/api/diaporama", PNG, entetes)[0], 202)
             for _ in range(100):
                 if s.app.store.conversion["etat"] != "en_cours":

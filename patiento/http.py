@@ -127,6 +127,11 @@ def fichier_sur(base, relatif):
     return chemin
 
 
+def _vue_ecran_permise(acces):
+    """La vue de l'écran montre tous les noms : écran, ou admin non verrouillé et sans limite de salles."""
+    return acces.role == "ecran" or (acces.role == "admin" and not acces.verrouille and acces.salles is None)
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "Patiento"
     sys_version = ""
@@ -190,6 +195,10 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("Requête invalide (JSON mal formé).") from None
         if not isinstance(donnees, dict):
             raise ValueError("Format de requête invalide.")
+        try:  # json.loads accepte les caractères isolés (\ud800) que ni le disque ni le flux ne savent encoder
+            json.dumps(donnees, ensure_ascii=False).encode("utf-8")
+        except UnicodeEncodeError:
+            raise ValueError("Caractère invalide dans la requête.") from None
         return donnees
 
     # -- accès --------------------------------------------------------------
@@ -310,7 +319,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.flux(acces, parse_qs(url.query).get("vue", [""])[0])
         if chemin == "/api/etat":
             with self.app.store.cond:
-                return self.envoyer(200, self.app.store.etat_public(acces))
+                etat = self.app.store.etat_public(acces)
+            return self.envoyer(200, etat)  # l'envoi réseau se fait hors verrou
         if chemin == "/api/moi":
             return self.moi(acces)
         if chemin == "/api/postes":
@@ -351,7 +361,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def flux(self, acces, vue=""):
         if vue == "ecran":
-            if acces.role not in ("ecran", "admin"):
+            if not _vue_ecran_permise(acces):
                 return self.erreur(403, "Droits insuffisants.")
             acces = ACCES_ECRAN
         self.send_response(200)
@@ -373,6 +383,8 @@ class Handler(BaseHTTPRequestHandler):
                 if courant is None:
                     return
                 if vue == "ecran":
+                    if not _vue_ecran_permise(courant):
+                        return  # verrouillé ou limité en cours de flux : on cesse d'envoyer les appels
                     courant = ACCES_ECRAN
                 courant_signature = (courant.role, courant.salles, courant.verrouille, courant.utilisateur)
                 donnees = None
@@ -424,6 +436,8 @@ class Handler(BaseHTTPRequestHandler):
             self.erreur(400, str(exc) or "Requête invalide.")
         except (TypeError, AttributeError):  # champ du mauvais type (texte au lieu d'une liste…)
             self.erreur(400, "Requête invalide.")
+        except OSError:  # disque plein, droits : rien n'est appliqué en mémoire
+            self.erreur(500, "Enregistrement impossible sur le serveur (disque plein ?).")
 
     def _controler_origine(self):
         origine = self.headers.get("Origin")
@@ -597,8 +611,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.erreur(409, "Une conversion est déjà en cours.")
             self.app.store.conversion = {"etat": "en_cours", "message": "Réception du fichier…"}
             self.app.store._change()
-        self.app.data_dir.mkdir(parents=True, exist_ok=True)
-        travail = Path(tempfile.mkdtemp(prefix="conversion-", dir=self.app.data_dir))
+        try:
+            self.app.data_dir.mkdir(parents=True, exist_ok=True)
+            travail = Path(tempfile.mkdtemp(prefix="conversion-", dir=self.app.data_dir))
+        except OSError:  # disque plein : l'état ne doit pas rester « en cours »
+            self.app.store.etat_conversion("erreur", "Espace disque insuffisant sur le serveur.")
+            return self.erreur(500, "Espace disque insuffisant sur le serveur.")
         source = travail / f"source{ext}"
         try:
             with open(source, "wb") as f:

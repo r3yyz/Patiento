@@ -1,3 +1,4 @@
+import copy
 import json
 import os
 import stat
@@ -52,3 +53,34 @@ class TestReglages(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestEcritureAtomique(unittest.TestCase):
+    def test_surrogate_refuse_en_400_et_serveur_intact(self):
+        from tests.aide import JSON, ServeurTest
+        with ServeurTest(locaux=False) as s:
+            h = s.autoriser("admin")
+            for chemin, corps in (("/api/messages", '{"texte":"x\\ud800"}'),
+                                  ("/api/reglages", '{"cabinet":"x\\ud800"}'),
+                                  ("/api/salles", '{"salles":[{"salle":"1\\ud800"}]}')):
+                statut, _, rep = s.requete("POST", chemin, corps, h)
+                self.assertEqual(statut, 400, chemin)
+                self.assertIn("erreur", rep.decode())
+            self.assertEqual(s.requete("GET", "/api/etat", None, h)[0], 200)
+            self.assertEqual(s.requete("POST", "/api/reglages", '{"duree_appel":1e999}', h)[0], 400)
+
+    def test_echec_d_ecriture_n_applique_rien(self):
+        from tests.aide import ServeurTest
+        with ServeurTest() as s:
+            st = s.app.store
+            avant = copy.deepcopy(st.config)
+
+            def echec(*a, **k):
+                raise OSError("disque plein")
+            st._enregistrer = echec
+            for appel in (lambda: st.ajouter_message("Bonjour", ""),
+                          lambda: st.definir_salles([{"salle": "9"}]),
+                          lambda: st.definir_reglages({"cabinet": "Autre"})):
+                with self.assertRaises(OSError):
+                    appel()
+                self.assertEqual(st.config, avant)

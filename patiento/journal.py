@@ -4,12 +4,20 @@ import json
 import logging
 import os
 import time
-from logging.handlers import RotatingFileHandler
+from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
 
-CONSERVATION = 183 * 86400   # environ 6 mois
-TAILLE = 10 * 1024 * 1024
-FICHIERS = 5
+JOURS = 30        # un fichier par période de 30 jours
+FICHIERS = 6      # soit environ 6 mois conservés (plus le fichier en cours)
+
+
+class _Rotation(TimedRotatingFileHandler):
+    """Rotation à minuit tous les 30 jours ; fichiers en UTF-8 et en mode 600, tournés compris."""
+
+    def _open(self):
+        flux = super()._open()
+        os.chmod(self.baseFilename, 0o600)
+        return flux
 
 
 class Journal:
@@ -17,16 +25,11 @@ class Journal:
         self.horloge = horloge
         self.fichier = Path(data_dir) / "journal.log"
         self.fichier.parent.mkdir(parents=True, exist_ok=True)
-        for ancien in self.fichier.parent.glob("journal.log.*"):  # purge par date au démarrage
-            try:
-                if ancien.stat().st_mtime < horloge() - CONSERVATION:
-                    ancien.unlink()
-            except OSError:
-                pass
         if not self.fichier.exists():
             os.close(os.open(self.fichier, os.O_WRONLY | os.O_CREAT, 0o600))
         self.logger = logging.Logger("patiento.journal")  # hors registre global : un par dossier de données
-        gestionnaire = RotatingFileHandler(self.fichier, maxBytes=TAILLE, backupCount=FICHIERS, encoding="utf-8")
+        gestionnaire = _Rotation(self.fichier, when="midnight", interval=JOURS, backupCount=FICHIERS,
+                                 encoding="utf-8")
         gestionnaire.setFormatter(logging.Formatter("%(message)s"))
         self.logger.addHandler(gestionnaire)
 
@@ -41,7 +44,7 @@ class Journal:
     def lire(self, limite=200):
         """Les `limite` dernières lignes, la plus récente d'abord."""
         lignes = []
-        for f in [self.fichier.with_name(f"journal.log.{i}") for i in range(FICHIERS, 0, -1)] + [self.fichier]:
+        for f in sorted(self.fichier.parent.glob("journal.log.*")) + [self.fichier]:  # suffixe = date : l'ordre est chronologique
             try:
                 lignes += f.read_text(encoding="utf-8").splitlines()
             except OSError:

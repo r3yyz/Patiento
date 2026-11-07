@@ -106,6 +106,8 @@ class Postes:
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(self.donnees, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())  # coupure de courant : jamais de fichier vide après le remplacement
         os.chmod(tmp, 0o600)
         os.replace(tmp, self.fichier)
 
@@ -256,6 +258,7 @@ class Postes:
             if u is None:
                 raise KeyError(utilisateur_id)
             u["sel"], u["code"] = sel.hex(), _pbkdf2(code, sel)
+            self.sessions = {j: s for j, s in self.sessions.items() if s["utilisateur_id"] != utilisateur_id}
             self._ecrire()
 
     def supprimer_utilisateur(self, utilisateur_id):
