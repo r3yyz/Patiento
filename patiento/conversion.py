@@ -6,7 +6,6 @@ import re
 import shutil
 import subprocess
 import time
-from pathlib import Path
 
 FORMATS_IMAGE = {".png", ".jpg", ".jpeg"}
 FORMATS_REFUSES = {".pptx", ".ppt", ".ppsx", ".pps", ".odp"}

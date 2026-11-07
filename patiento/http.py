@@ -9,7 +9,6 @@ import secrets
 import shutil
 import socket
 import ssl
-import sys
 import tempfile
 import threading
 import time

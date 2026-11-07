@@ -7,7 +7,6 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from patiento import conversion
 from patiento.conversion import commande_isolee, controler_fichier, convertir_diaporama
 from tests.aide import ServeurTest
 
