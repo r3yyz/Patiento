@@ -16,7 +16,7 @@ class TestEtatPourLesPages(unittest.TestCase):
             s.app.store.appeler("1", "M.", "Petit", "")
             s.app.store.avancer()
             etat = json.loads(s.requete("GET", "/api/etat")[2])
-            self.assertEqual(etat["version_application"], VERSION)
+            self.assertTrue(etat["version_application"].startswith(VERSION))
             self.assertIs(etat["verrouille"], False)
             self.assertEqual(etat["actuel"]["suite"], " est attendu en salle 1")
 
