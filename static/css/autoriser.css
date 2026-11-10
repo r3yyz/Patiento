@@ -1,0 +1,3 @@
+.autorisation { display: grid; gap: 14px; max-width: 420px; }
+.code-saisie { font-size: 1.6rem; letter-spacing: .25em; text-transform: uppercase; text-align: center; font-weight: 700; }
+.message-erreur { margin: 0; padding: 10px 14px; border-radius: 9px; background: var(--alerte-clair); color: var(--alerte); font-weight: 600; }

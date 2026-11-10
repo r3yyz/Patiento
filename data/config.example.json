@@ -81,5 +81,10 @@
     "fichiers": [],
     "source": "",
     "date": ""
-  }
+  },
+  "format_appel": "civilite_nom",
+  "afficher_pole_praticien": false,
+  "afficher_recents": false,
+  "annonce_vocale": "complete",
+  "verrouillage_minutes": 5
 }

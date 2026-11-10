@@ -65,7 +65,7 @@ h2 { font-size: 1.1rem; font-weight: 700; }
 
 label { font-weight: 600; font-size: .9rem; display: grid; gap: 6px; }
 input, select, textarea, button { font: inherit; color: inherit; }
-input[type=text], input[type=number], input[type=date], input[type=time], select, textarea {
+input[type=text], input[type=password], input[type=number], input[type=date], input[type=time], select, textarea {
   width: 100%; padding: 11px 12px; border: 1px solid var(--champ-trait); border-radius: 9px; background: var(--carte);
 }
 input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible {

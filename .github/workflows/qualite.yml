@@ -1,0 +1,21 @@
+name: Qualité
+on: [push, pull_request]
+jobs:
+  controle:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.9", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest discover -s tests
+      - run: pip install ruff bandit pip-audit
+      - run: ruff check --isolated --select E9,F patiento server.py tests
+      # Exclusions justifiées : B104 écoute voulue sur le réseau local ; B404/B603 sous-processus aux arguments fixes (pdftoppm, bwrap) ; B108 /tmp interne au bac à sable bwrap.
+      - run: bandit -q -r patiento server.py -s B104,B404,B603,B108
+      - run: pip-audit -r installer/piper-amd64.txt
+      - run: pip-audit -r installer/piper-arm64.txt
+      - run: bash -n installer/install.sh && bash -n installer/certificats.sh
