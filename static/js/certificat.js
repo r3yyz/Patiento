@@ -30,13 +30,22 @@ async function confianceHttps() {
   }
 }
 
+// Un bouton par appareil ; celui détecté est présélectionné, un clic affiche une autre procédure.
 function afficherGuides() {
-  const modeles = $("guides").content;
-  const os = systeme();
-  $("etapes").replaceChildren(modeles.querySelector(`[data-os="${os}"]`).cloneNode(true));
-  $("tous").replaceChildren(...[...modeles.querySelectorAll("section")]
-    .filter((s) => s.dataset.os !== os)
-    .map((s) => { const c = s.cloneNode(true); c.prepend(elt("h3", {}, s.dataset.titre)); return c; }));
+  const modeles = [...$("guides").content.querySelectorAll("section")];
+  const boutons = modeles.map((m) => {
+    const b = elt("button", {}, m.dataset.titre);
+    b.type = "button";
+    b.className = "bouton secondaire petit";
+    b.addEventListener("click", () => choisir(m.dataset.os));
+    return b;
+  });
+  function choisir(os) {
+    modeles.forEach((m, i) => boutons[i].setAttribute("aria-pressed", String(m.dataset.os === os)));
+    $("etapes").replaceChildren(modeles.find((m) => m.dataset.os === os).cloneNode(true));
+  }
+  $("appareils").replaceChildren(...boutons);
+  choisir(systeme());
 }
 function elt(tag, attrs, texte) { const e = document.createElement(tag); e.textContent = texte; return e; }
 

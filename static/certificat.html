@@ -37,7 +37,9 @@
     <h2>Une étape avant de continuer</h2>
     <p>Pour protéger les noms des patients, les échanges avec l'écran de la salle d'attente sont chiffrés. Ce poste doit d'abord faire confiance au certificat de la structure. C'est à faire <strong>une seule fois</strong>, en une minute environ.</p>
 
-    <div id="etapes"></div>
+    <p class="choix-appareil-titre" id="titre-appareils">Votre appareil :</p>
+    <div class="choix-appareil" id="appareils" role="group" aria-labelledby="titre-appareils"></div>
+    <div id="etapes" aria-live="polite"></div>
 
     <div class="actions-guide">
       <a class="bouton secondaire" href="/certificat.crt" download="certificat-patiento.crt">Télécharger le certificat</a>
@@ -45,46 +47,45 @@
     </div>
     <p class="statut erreur" id="toujours" hidden>Le certificat n'est pas encore reconnu. Vérifiez les étapes, puis fermez et rouvrez le navigateur si besoin.</p>
 
-    <details class="autres">
-      <summary>Instructions pour un autre appareil</summary>
-      <div id="tous"></div>
-    </details>
     <p class="aide" id="sans-installer">Vous pouvez aussi <a id="continuer-quand-meme" href="/">continuer sans installer le certificat</a> : le navigateur affichera alors un avertissement de sécurité.</p>
   </section>
 </main>
 
 <template id="guides">
-  <section data-os="windows" data-titre="Windows (Edge, Chrome)">
+  <section data-os="windows" data-titre="Windows">
     <ol class="etapes">
-      <li>Cliquez sur <strong>Télécharger le certificat</strong>, puis ouvrez le fichier.</li>
-      <li>Cliquez sur <strong>Installer le certificat…</strong>, choisissez <strong>Utilisateur actuel</strong>, puis <strong>Suivant</strong>.</li>
+      <li>Cliquez sur <strong>Télécharger le certificat</strong>, puis ouvrez le fichier téléchargé (<strong>Ouvrir le fichier</strong> dans le navigateur, ou dossier <strong>Téléchargements</strong>).</li>
+      <li>Cliquez sur <strong>Installer le certificat…</strong>, choisissez <strong>Utilisateur actuel</strong>, puis <strong>Suivant</strong>. Aucun droit administrateur n'est nécessaire.</li>
       <li>Choisissez <strong>Placer tous les certificats dans le magasin suivant</strong>, cliquez sur <strong>Parcourir</strong>, sélectionnez <strong>Autorités de certification racines de confiance</strong>, puis <strong>OK</strong>, <strong>Suivant</strong> et <strong>Terminer</strong>.</li>
-      <li>Répondez <strong>Oui</strong> à l'avertissement de sécurité de Windows.</li>
-      <li>Cliquez sur <strong>C'est fait, continuer</strong>.</li>
+      <li>Windows affiche un <strong>avertissement de sécurité</strong> avec une empreinte (SHA-1) : vérifiez qu'elle correspond à celle donnée par la personne qui a installé Patiento, puis répondez <strong>Oui</strong>.</li>
+      <li>Fermez et rouvrez le navigateur (Edge ou Chrome), revenez sur cette page et cliquez sur <strong>C'est fait, continuer</strong>.</li>
     </ol>
   </section>
-  <section data-os="mac" data-titre="Mac (Safari, Chrome)">
+  <section data-os="mac" data-titre="Mac">
     <ol class="etapes">
-      <li>Cliquez sur <strong>Télécharger le certificat</strong>, puis ouvrez le fichier : l'application <strong>Trousseaux d'accès</strong> s'ouvre. Ajoutez-le au trousseau <strong>session</strong>.</li>
-      <li>Double-cliquez sur <strong>Patiento - autorité locale</strong>, dépliez <strong>Se fier</strong> et choisissez <strong>Toujours approuver</strong>.</li>
+      <li>Cliquez sur <strong>Télécharger le certificat</strong>, puis ouvrez le fichier dans le dossier <strong>Téléchargements</strong>. Si une fenêtre demande un trousseau, choisissez <strong>session</strong> et cliquez sur <strong>Ajouter</strong>.</li>
+      <li>Dans l'application <strong>Trousseaux d'accès</strong> (Applications › Utilitaires), cherchez <strong>Patiento</strong> et double-cliquez sur <strong>Patiento - autorité locale</strong>.</li>
+      <li>Dépliez <strong>Se fier</strong> et choisissez <strong>Toujours approuver</strong> pour « Lors de l'utilisation de ce certificat ».</li>
       <li>Fermez la fenêtre et saisissez le mot de passe du Mac.</li>
-      <li>Cliquez sur <strong>C'est fait, continuer</strong>.</li>
+      <li>Revenez sur cette page (Safari ou Chrome) et cliquez sur <strong>C'est fait, continuer</strong>.</li>
     </ol>
   </section>
   <section data-os="ios" data-titre="iPhone, iPad">
     <ol class="etapes">
-      <li>Dans <strong>Safari</strong>, touchez <strong>Télécharger le certificat</strong>, puis <strong>Autoriser</strong>.</li>
-      <li>Ouvrez <strong>Réglages</strong> › <strong>Profil téléchargé</strong> › <strong>Installer</strong>.</li>
-      <li>Ouvrez <strong>Réglages</strong> › <strong>Général</strong> › <strong>Informations</strong> › <strong>Réglages des certificats</strong>, et activez <strong>Patiento - autorité locale</strong>.</li>
+      <li>Ouvrez cette page dans <strong>Safari</strong>, touchez <strong>Télécharger le certificat</strong>, puis <strong>Autoriser</strong> et <strong>Fermer</strong>.</li>
+      <li>Ouvrez <strong>Réglages</strong> : touchez <strong>Profil téléchargé</strong> en haut de la liste (ou <strong>Général</strong> › <strong>VPN et gestion de l'appareil</strong>), puis <strong>Installer</strong>. Saisissez le code de l'appareil et confirmez avec <strong>Installer</strong>.</li>
+      <li>Étape indispensable : <strong>Réglages</strong> › <strong>Général</strong> › <strong>Informations</strong> › <strong>Réglages des certificats</strong> (tout en bas). Sous « Activer la confiance totale pour les certificats racine », activez <strong>Patiento - autorité locale</strong>, puis <strong>Continuer</strong>.</li>
       <li>Revenez sur cette page et touchez <strong>C'est fait, continuer</strong>.</li>
     </ol>
   </section>
   <section data-os="android" data-titre="Android">
     <ol class="etapes">
-      <li>Touchez <strong>Télécharger le certificat</strong>.</li>
-      <li>Ouvrez <strong>Paramètres</strong> › <strong>Sécurité</strong> › <strong>Chiffrement et identifiants</strong> › <strong>Installer un certificat</strong> › <strong>Certificat CA</strong>, puis choisissez le fichier téléchargé. Le chemin peut varier selon la marque : cherchez « certificat » dans les paramètres.</li>
+      <li>Dans <strong>Chrome</strong>, touchez <strong>Télécharger le certificat</strong>.</li>
+      <li>Ouvrez <strong>Paramètres</strong> › <strong>Sécurité et confidentialité</strong> › <strong>Autres paramètres de sécurité</strong> › <strong>Chiffrement et identifiants</strong> › <strong>Installer un certificat</strong> › <strong>Certificat CA</strong>. Selon la marque, le chemin diffère (Samsung : <strong>Installer depuis le stockage de l'appareil</strong>) : le plus simple est de taper « certificat » dans la recherche des paramètres.</li>
+      <li>Acceptez l'avertissement (<strong>Installer quand même</strong>), puis choisissez le fichier dans <strong>Téléchargements</strong>. Le téléphone demande un code de verrouillage s'il n'en a pas.</li>
       <li>Revenez sur cette page et touchez <strong>C'est fait, continuer</strong>.</li>
     </ol>
+    <p class="aide">Firefox pour Android n'utilise pas ce certificat par défaut : utilisez Chrome.</p>
   </section>
   <section data-os="firefox" data-titre="Firefox (ordinateur)">
     <ol class="etapes">
@@ -94,7 +95,7 @@
       <li>Cliquez sur <strong>C'est fait, continuer</strong>.</li>
     </ol>
   </section>
-  <section data-os="autre" data-titre="Linux, Chromium">
+  <section data-os="autre" data-titre="Linux, autre">
     <ol class="etapes">
       <li>Cliquez sur <strong>Télécharger le certificat</strong>.</li>
       <li>Ouvrez les paramètres du navigateur › <strong>Confidentialité et sécurité</strong> › <strong>Sécurité</strong> › <strong>Gérer les certificats</strong> › <strong>Autorités</strong> › <strong>Importer</strong>, choisissez le fichier et cochez la confiance pour les sites web.</li>
