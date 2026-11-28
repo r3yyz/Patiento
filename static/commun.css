@@ -110,6 +110,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 @media (max-width: 520px) {
   .entete { padding: 12px 16px; }
   .carte { padding: 16px; }
+  /* En haut sur mobile : en bas, elle cachait la liste des appels. */
+  .notification { top: 12px; bottom: auto; transform: translate(-50%, -30px); }
 }
 
 .appel-texte { display: grid; gap: 4px; justify-items: start; }
