@@ -3,62 +3,42 @@
   "salles": [
     {
       "salle": "1",
-      "pole": "Médecine",
+      "pole": "Kinésithérapie",
       "praticien": ""
     },
     {
       "salle": "2",
-      "pole": "Médecine",
+      "pole": "Kinésithérapie",
       "praticien": ""
     },
     {
       "salle": "3",
-      "pole": "Médecine",
+      "pole": "Kinésithérapie",
       "praticien": ""
     },
     {
       "salle": "4",
-      "pole": "Médecine",
+      "pole": "Kinésithérapie",
       "praticien": ""
     },
     {
       "salle": "5",
-      "pole": "Médecine",
+      "pole": "Kinésithérapie",
       "praticien": ""
     },
     {
       "salle": "6",
-      "pole": "Médecine",
+      "pole": "Kinésithérapie",
       "praticien": ""
     },
     {
       "salle": "7",
-      "pole": "Médecine",
+      "pole": "Kinésithérapie",
       "praticien": ""
     },
     {
       "salle": "8",
-      "pole": "Dentaire",
-      "praticien": ""
-    },
-    {
-      "salle": "9",
-      "pole": "Dentaire",
-      "praticien": ""
-    },
-    {
-      "salle": "10",
       "pole": "Kinésithérapie",
-      "praticien": ""
-    },
-    {
-      "salle": "11",
-      "pole": "Kinésithérapie",
-      "praticien": ""
-    },
-    {
-      "salle": "12",
-      "pole": "Infirmiers",
       "praticien": ""
     }
   ],
@@ -75,5 +55,7 @@
     "fichiers": [],
     "source": "",
     "date": ""
-  }
+  },
+  "format_appel": "civilite_nom",
+  "annonce_vocale": "complete"
 }
