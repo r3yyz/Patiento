@@ -177,13 +177,14 @@ Options de `install.sh` : `--avec-voix` (voix Piper), `--certificat X --cle Y` (
 | --- | --- |
 | Raspberry Pi 5 sous Debian 13 (image, son, voix, HDMI-CEC, kiosque) | fonctionne |
 | Conteneur Debian 13 arm64 (pare-feu, conversion de fichiers) | fonctionne ; un conteneur masque certaines restrictions |
-| amd64 (dont `installer/piper-amd64.txt`), Ubuntu, vrai mini PC | **pas encore essayé** : aucune compatibilité n'est annoncée sans essai |
+| Machine virtuelle Debian 13 amd64 neuve (installation complète : pare-feu, kiosque, zram, voix `installer/piper-amd64.txt`) | fonctionne ; image et voix vérifiées, son et HDMI-CEC non testables en VM |
+| Ubuntu, vrai mini PC | **pas encore essayé** : aucune compatibilité n'est annoncée sans essai |
 
 ### Ce que fait le script
 
 | Étape | Détail |
 | --- | --- |
-| Paquets | Python 3, OpenSSL, poppler-utils, bubblewrap, nftables, cage, Chromium, mises à jour de sécurité automatiques (`unattended-upgrades`) |
+| Paquets | Python 3, OpenSSL, poppler-utils, bubblewrap, nftables, cage, kbd (changement de console du kiosque), Chromium, mises à jour de sécurité automatiques (`unattended-upgrades`) |
 | HTTPS | autorité locale autosignée et certificat du Pi (ou certificat fourni avec `--certificat`) dans `/var/lib/patiento/tls`, minuteur mensuel `patiento-certificats.timer` pour le renouvellement |
 | Application | copiée dans `/opt/patiento`, données dans `/var/lib/patiento` |
 | Service | utilisateur système dédié `appel`, service systemd `patiento` démarré au boot et relancé en cas de plantage, avec des protections systemd (système en lecture seule, pas d'accès aux dossiers personnels) |
@@ -432,14 +433,20 @@ Après installation, une image de la carte microSD permet de remettre le boîtie
 
 ```bash
 sudo systemctl disable --now patiento patiento-kiosque patiento-certificats.timer \
-     patiento-tv-on.timer patiento-tv-off.timer patiento-parefeu
-sudo rm /etc/systemd/system/patiento*.service /etc/systemd/system/patiento*.timer \
-        /usr/local/sbin/patiento-certificats /usr/local/sbin/patiento-admin /usr/local/sbin/patiento-tv
+     patiento-tv-on.timer patiento-tv-off.timer patiento-parefeu 2>/dev/null   # une unité absente n'est pas une erreur
+sudo rm -f /etc/systemd/system/patiento*.service /etc/systemd/system/patiento*.timer \
+        /usr/local/sbin/patiento-certificats /usr/local/sbin/patiento-admin /usr/local/sbin/patiento-tv \
+        /etc/chromium/policies/managed/patiento.json
+sudo rm -rf /etc/patiento                     # options mémorisées et règles du pare-feu
+sudo systemctl daemon-reload
 sudo rm -r /opt/patiento                      # application
 sudo rm -r /var/lib/patiento                  # données (config, diaporama, postes) : à sauvegarder avant
+sudo userdel appel; sudo userdel -r patiento-ecran   # comptes système du service et de l'écran
 sudo systemctl set-default graphical.target   # retrouver le bureau, si la machine en avait un
-sudo nft delete table inet patiento           # pare-feu de Patiento (déjà retiré par la commande ci-dessus au prochain démarrage)
+sudo nft delete table inet patiento 2>/dev/null   # pare-feu de Patiento (sinon retiré au prochain démarrage)
 ```
+
+Restent en place, car utiles à la machine : les mises à jour automatiques (`/etc/apt/apt.conf.d/20auto-upgrades`, à supprimer si on n'en veut pas), le swap compressé zram s'il a été installé, et les paquets (cage, Chromium, poppler-utils…).
 
 ## Mettre à jour Patiento
 
@@ -631,4 +638,4 @@ Le fichier `data/config.json`, le diaporama et tout le reste de `data/` ne sont 
 Patiento est distribué sous **licence MIT** (voir [`LICENSE`](LICENSE)) : il peut être utilisé, modifié et redistribué librement, y compris dans un cadre professionnel, à condition de conserver la mention de copyright. Il est fourni sans garantie.
 
 - Police [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next), sous licence SIL Open Font License 1.1 (`static/polices/LICENCE-OFL.txt`).
-- Synthèse vocale facultative : [Piper](https://github.com/rhasspy/piper) et ses voix françaises. Piper est sous licence GPL (**à vérifier à la source** pour la version installée) ; la licence de la voix `fr_FR-siwis-medium` est **à vérifier** avant tout usage commercial. Ni l'un ni l'autre n'est inclus dans le dépôt : ils ne s'installent qu'avec l'option `--avec-voix`.
+- Synthèse vocale facultative : [Piper](https://github.com/rhasspy/piper) et ses voix françaises. `piper-tts` 1.8.0 est sous licence **GPL-3.0-or-later** ([PyPI](https://pypi.org/project/piper-tts/1.8.0/)) : ses obligations ne s'appliquent qu'en cas de redistribution, pas à une utilisation sur sa propre machine. La voix `fr_FR-siwis-medium` vient du dépôt `rhasspy/piper-voices` (MIT) et de données SIWIS sous **CC-BY 4.0** ([fiche du modèle](https://huggingface.co/rhasspy/piper-voices/blob/main/fr/fr_FR/siwis/medium/MODEL_CARD)), qui autorise tout usage avec mention de la source. Ni l'un ni l'autre n'est inclus dans le dépôt : ils ne s'installent qu'avec l'option `--avec-voix`.

@@ -115,7 +115,7 @@ ARCH="$(dpkg --print-architecture)"
 
 etape "Paquets système"
 apt-get update
-apt-get install -y python3 python3-venv curl openssl poppler-utils bubblewrap cage nftables \
+apt-get install -y python3 python3-venv curl openssl poppler-utils bubblewrap cage nftables kbd \
   unattended-upgrades v4l-utils
 command -v chromium >/dev/null || apt-get install -y chromium || apt-get install -y chromium-browser
 CHROMIUM="$(command -v chromium || command -v chromium-browser || true)"
