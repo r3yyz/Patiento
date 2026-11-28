@@ -10,7 +10,7 @@ En attendant le Pi sur place, Patiento est **hébergé chez Alan** et la MSP y a
 
 | Élément | Valeur |
 | --- | --- |
-| Machine | VM 900 `patiento-lamotte` sur nexus (Proxmox), Debian 13 amd64, 2 vCPU, 2 Go, 16 Go (`nvme-vms`), démarrage automatique |
+| Machine | VM 900 `patiento-lamotte` sur nexus (Proxmox), Debian 13 amd64, 2 vCPU, 2 Go, 16 Go (`nvme-vms`), démarrage automatique, agent QEMU (sauvegardes avec gel du disque), fuseau Europe/Paris |
 | Adresse | `192.168.0.150/24` **fixe** (cloud-init), passerelle `192.168.0.254`, DNS `192.168.0.201` puis `192.168.0.211` |
 | Adresse publique | `https://msp.lystria.fr` |
 | Installation | `install.sh --avec-voix --hote msp.lystria.fr --reseau 192.168.0.100/32` (options mémorisées) + `config.json` de ce dossier ; kiosque et minuteurs TV **désactivés** (`systemctl disable --now patiento-kiosque patiento-tv-on.timer patiento-tv-off.timer`) |
@@ -28,7 +28,8 @@ L'IP publique de la MSP n'est écrite que dans Cloudflare et NPM, jamais dans le
 Exploitation :
 - Code administrateur : `ssh admin@192.168.0.150 sudo patiento-admin`, à saisir depuis un PC **de la MSP** (seule IP autorisée).
 - Mise à jour : copier le code sur la VM puis `sudo ./installer/install.sh` (les options mémorisées sont reprises), puis `sudo systemctl disable --now patiento-kiosque patiento-tv-on.timer patiento-tv-off.timer` (l'installeur les réactive).
-- Retour arrière : snapshots Proxmox `avant-statique-20261128` ou sauvegarde PBS.
+- Retour arrière : snapshots Proxmox `avant-statique-20261128`, `avant-correctifs-20261128` ou sauvegarde PBS.
+- Après un changement d'IP ou de nom : `sudo systemctl start patiento-certificats.service` (le certificat ne se refait sinon qu'une fois par mois).
 
 Points d'attention :
 - **Hébergement de données de santé** chez un tiers (obligation HDS, article L.1111-8 du code de la santé publique) : **à faire valider** (DPO, ordre, juriste) et à mentionner dans le registre.

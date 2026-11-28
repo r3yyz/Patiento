@@ -387,6 +387,12 @@ nft -c -f /etc/patiento/pare-feu.nft
 cat > /etc/systemd/system/patiento-parefeu.service <<'UNIT'
 [Unit]
 Description=Patiento : pare-feu (table nftables propre)
+# Comme nftables.service : sans dépendances par défaut (After=sysinit.target), sinon cycle
+# avec cloud-init-network (Before=sysinit.target, After= le réseau) sur une VM cloud-init.
+DefaultDependencies=no
+After=local-fs.target
+Before=shutdown.target
+Conflicts=shutdown.target
 Wants=network-pre.target
 Before=network-pre.target
 # nftables.service commence par « flush ruleset » : la table Patiento doit être chargée après lui.
