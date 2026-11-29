@@ -15,7 +15,7 @@ from datetime import date
 from pathlib import Path
 
 from . import VERSION
-from .conversion import nettoyer_diapos
+from .conversion import MAX_DOCUMENTS, MAX_PAGES_TOTAL, nettoyer_diapos
 
 journal_technique = logging.getLogger("patiento")
 
@@ -44,7 +44,7 @@ DEFAULT_CONFIG = {
     "afficher_recents": False,
     "annonce_vocale": "complete",     # complete | salle | aucune
     "verrouillage_minutes": 5,        # minutes avant verrouillage d'une session (1 à 30)
-    "diaporama": {"version": "", "fichiers": [], "source": "", "date": ""},
+    "diaporama": {"documents": []},  # [{id, fichiers, source, date}], dans l'ordre de passage
 }
 
 
@@ -91,7 +91,20 @@ def charger_config(fichier):
             config.update(json.loads(fichier.read_text(encoding="utf-8")))
         except (OSError, ValueError) as exc:
             journal_technique.warning("config.json illisible (%s), valeurs par défaut utilisées.", exc)
+    config["diaporama"] = {"documents": documents_diaporama(config.get("diaporama"))}
     return config
+
+
+def documents_diaporama(d):
+    """Liste des documents ; une configuration d'avant la 2.1 (un seul diaporama) en devient un."""
+    if not isinstance(d, dict):
+        return []
+    if isinstance(d.get("documents"), list):
+        return d["documents"]
+    if d.get("version"):
+        return [{"id": d["version"], "fichiers": list(d.get("fichiers") or []),
+                 "source": d.get("source", ""), "date": d.get("date", "")}]
+    return []
 
 
 def composer_appel(format_appel, civilite, nom, precision, numero, prononciation, salle=""):
@@ -203,8 +216,8 @@ class Store:
     def etat_public(self, acces):
         """État filtré selon l'accès : l'écran ne reçoit que ce que la TV affiche, les autres
         rôles les appels de leurs salles, sans le texte de l'annonce vocale."""
-        d = self.config["diaporama"]
-        images = [f"/diapos/{d['version']}/{f}" for f in d.get("fichiers", [])] if d.get("version") else []
+        documents = self.config["diaporama"]["documents"]
+        images = [f"/diapos/{doc['id']}/{f}" for doc in documents for f in doc["fichiers"]]
         permises = self.salles_permises(acces)
         ecran = acces.role == "ecran"
 
@@ -235,8 +248,12 @@ class Store:
             "afficher_recents": c["afficher_recents"],
             "annonce_vocale": c["annonce_vocale"],
             "verrouillage_minutes": c["verrouillage_minutes"],
-            "diaporama": {"version": d.get("version", ""), "images": images,
-                          "source": d.get("source", ""), "date": d.get("date", "")},
+            # version : change à chaque ajout, retrait ou changement d'ordre, et l'écran repart.
+            "diaporama": {"version": "|".join(doc["id"] for doc in documents), "images": images,
+                          "documents": [{"id": doc["id"], "source": doc["source"], "date": doc["date"],
+                                         "pages": len(doc["fichiers"]),
+                                         "apercu": f"/diapos/{doc['id']}/{doc['fichiers'][0]}" if doc["fichiers"] else ""}
+                                        for doc in documents]},
             "conversion": self.conversion,
             "actuel": (visibles([self.actuel]) or [None])[0],
             "attente": [] if ecran else visibles(self.attente),
@@ -474,10 +491,32 @@ class Store:
 
     def supprimer_diaporama(self):
         with self.cond:
-            self.config["diaporama"] = dict(DEFAULT_CONFIG["diaporama"])
+            self.config["diaporama"] = {"documents": []}
+            self.conversion = {"etat": "inactif", "message": ""}
             self._enregistrer()
             self._change()
-        nettoyer_diapos(self.slides_dir, garder="")
+        nettoyer_diapos(self.slides_dir, garder=set())
+
+    def supprimer_document(self, doc_id):
+        with self.cond:
+            documents = self.config["diaporama"]["documents"]
+            if not any(doc["id"] == doc_id for doc in documents):
+                raise KeyError(doc_id)  # l'identifiant vient du client : jamais utilisé comme chemin
+            self.config["diaporama"]["documents"] = [doc for doc in documents if doc["id"] != doc_id]
+            garder = {doc["id"] for doc in self.config["diaporama"]["documents"]}
+            self.conversion = {"etat": "inactif", "message": ""}
+            self._enregistrer()
+            self._change()
+        nettoyer_diapos(self.slides_dir, garder=garder)
+
+    def ordonner_documents(self, ids):
+        with self.cond:
+            documents = {doc["id"]: doc for doc in self.config["diaporama"]["documents"]}
+            if not isinstance(ids, list) or len(ids) != len(documents) or set(ids) != set(documents):
+                raise ValueError("Ordre invalide : actualisez la page et réessayez.")
+            self.config["diaporama"]["documents"] = [documents[i] for i in ids]
+            self._enregistrer()
+            self._change()
 
     def etat_conversion(self, etat, message):
         with self.cond:
@@ -485,10 +524,15 @@ class Store:
             self._change()
 
     def fin_conversion(self, version, fichiers, nom_origine):
+        """Ajoute le document converti à la fin du diaporama (ValueError si une limite est dépassée)."""
         with self.cond:
-            self.config["diaporama"] = {"version": version, "fichiers": fichiers,
-                                        "source": nom_origine,
-                                        "date": time.strftime("%d/%m/%Y à %H:%M")}
+            documents = self.config["diaporama"]["documents"]
+            if len(documents) >= MAX_DOCUMENTS:
+                raise ValueError(f"{MAX_DOCUMENTS} documents au maximum : retirez-en un d'abord.")
+            if sum(len(doc["fichiers"]) for doc in documents) + len(fichiers) > MAX_PAGES_TOTAL:
+                raise ValueError(f"Le diaporama dépasserait {MAX_PAGES_TOTAL} diapositives : retirez un document d'abord.")
+            documents.append({"id": version, "fichiers": fichiers, "source": nom_origine,
+                              "date": time.strftime("%d/%m/%Y à %H:%M")})
             self._enregistrer()
-            self.conversion = {"etat": "ok", "message": f"{len(fichiers)} diapositive(s) en ligne."}
+            self.conversion = {"etat": "ok", "message": f"« {nom_origine} » ajouté : {len(fichiers)} diapositive(s)."}
             self._change()

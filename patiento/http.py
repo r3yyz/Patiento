@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from .conversion import FORMATS_IMAGE, FORMATS_REFUSES, controler_fichier, convertir_diaporama
+from .conversion import FORMATS_IMAGE, FORMATS_REFUSES, MAX_DOCUMENTS, controler_fichier, convertir_diaporama
 from .etat import Store, Voix
 from .journal import Journal
 from .postes import ACCES_ECRAN, Postes
@@ -108,6 +108,7 @@ ROLES_GET = {"/api/etat": TOUS, "/evenements": TOUS, "/api/moi": TOUS,
 ROLES_POST = {"/api/appel": HUMAINS, "/api/rappel": HUMAINS, "/api/annulation": HUMAINS,
               "/api/messages": SECRETARIAT, "/api/messages/suppression": SECRETARIAT,
               "/api/diaporama": SECRETARIAT, "/api/diaporama/suppression": SECRETARIAT,
+              "/api/diaporama/document/suppression": SECRETARIAT, "/api/diaporama/ordre": SECRETARIAT,
               "/api/salles": ADMIN, "/api/reglages": ADMIN, "/api/postes": ADMIN,
               "/api/postes/revocation": ADMIN, "/api/utilisateurs": ADMIN,
               "/api/utilisateurs/code": ADMIN, "/api/utilisateurs/suppression": ADMIN,
@@ -513,6 +514,12 @@ class Handler(BaseHTTPRequestHandler):
         elif chemin == "/api/diaporama/suppression":
             s.supprimer_diaporama()
             self._journal(acces, "diaporama supprimé")
+        elif chemin == "/api/diaporama/document/suppression":
+            s.supprimer_document(str(d.get("id", "")))
+            self._journal(acces, "document du diaporama retiré")
+        elif chemin == "/api/diaporama/ordre":
+            s.ordonner_documents(d.get("ids"))
+            self._journal(acces, "ordre du diaporama modifié")
         elif chemin.startswith("/api/session"):
             return self.session(acces, chemin, d)
         elif chemin.startswith(("/api/postes", "/api/utilisateurs")):
@@ -609,6 +616,8 @@ class Handler(BaseHTTPRequestHandler):
         with self.app.store.cond:
             if self.app.store.conversion["etat"] == "en_cours":
                 return self.erreur(409, "Une conversion est déjà en cours.")
+            if len(self.app.store.config["diaporama"]["documents"]) >= MAX_DOCUMENTS:
+                return self.erreur(400, f"{MAX_DOCUMENTS} documents au maximum : retirez-en un d'abord.")
             self.app.store.conversion = {"etat": "en_cours", "message": "Réception du fichier…"}
             self.app.store._change()
         try:

@@ -74,7 +74,7 @@ L'annonce reprend la phrase affichée, avec « Madame » ou « Monsieur » en to
 
 ### Diaporama
 
-Les **PDF** et les images (`.png`, `.jpg`) se déposent depuis la page **Contenus** (200 Mo et 100 pages au maximum). Le serveur convertit le PDF en images avec `pdftoppm`, dans un bac à sable (`bubblewrap`), puis la TV les fait défiler. Les présentations PowerPoint ou OpenDocument ne sont **plus acceptées** : les exporter d'abord en PDF. Un seul diaporama est actif à la fois.
+Les **PDF** et les images (`.png`, `.jpg`) se déposent depuis la page **Contenus**, un ou plusieurs à la fois (200 Mo et 100 pages par fichier ; 20 documents et 200 diapositives en tout). Le serveur convertit le PDF en images avec `pdftoppm`, dans un bac à sable (`bubblewrap`), puis la TV les fait défiler. Les présentations PowerPoint ou OpenDocument ne sont **plus acceptées** : les exporter d'abord en PDF. Chaque document s'ajoute à la suite ; la liste de la page Contenus permet d'en changer l'ordre ou d'en retirer un.
 
 Conseils pour des diapositives lisibles depuis le fond de la salle :
 
@@ -374,7 +374,7 @@ Ce qui se change au quotidien se règle dans la page Contenus. Les valeurs ci-de
 
 **Praticien** : ouvrir la page de sa salle, choisir **Mme** ou **M.**, saisir le nom de famille, cliquer sur **Appeler**. En cas de patients homonymes, renseigner l'initiale du prénom. L'aperçu montre la phrase exacte avant l'envoi. Les boutons de la liste permettent de rappeler ou d'annuler un appel. Appeler à nouveau un patient déjà en attente ne crée pas de doublon ; s'il est déjà à l'écran, l'annonce est rejouée.
 
-**Secrétariat** : la page `/contenus` sert à changer un message ou remplacer le diaporama. **Administrateur** : en plus, modifier les salles et les praticiens, les réglages et les postes, sans toucher à l'installation.
+**Secrétariat** : la page `/contenus` sert à changer un message ou gérer les documents du diaporama. **Administrateur** : en plus, modifier les salles et les praticiens, les réglages et les postes, sans toucher à l'installation.
 
 **Navigation** : sur toutes les pages, le logo **+** en haut à gauche ramène à l'accueil.
 
@@ -569,7 +569,9 @@ Les pages s'appuient sur une API JSON simple, utilisable pour des tests ou une i
 | POST | `/api/salles` | `{salles: [{salle, pole, praticien}]}` |
 | POST | `/api/reglages` | `{cabinet, duree_appel, duree_diapo, duree_historique, horaires: {debut, fin}}` |
 | POST | `/api/diaporama` | fichier brut dans le corps, nom dans l'en-tête `X-Nom-Fichier` (encodé en URL) |
-| POST | `/api/diaporama/suppression` | `{}` |
+| POST | `/api/diaporama/suppression` | `{}` (retire tous les documents) |
+| POST | `/api/diaporama/document/suppression` | `{id}` (retire un document) |
+| POST | `/api/diaporama/ordre` | `{ids: [...]}` (tous les documents, dans le nouvel ordre) |
 | GET | `/api/moi` | poste, rôle et salles de l'appareil |
 | GET | `/api/postes`, `/api/journal` | liste des postes, journal d'actions (admin) |
 | POST | `/api/autoriser` | `{code, ...}` : autoriser un appareil (public, limité) |

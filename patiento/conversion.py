@@ -3,6 +3,7 @@
 import logging
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import time
@@ -10,7 +11,9 @@ import time
 FORMATS_IMAGE = {".png", ".jpg", ".jpeg"}
 FORMATS_REFUSES = {".pptx", ".ppt", ".ppsx", ".pps", ".odp"}
 SIGNATURES = {".pdf": b"%PDF-", ".png": b"\x89PNG\r\n\x1a\n", ".jpg": b"\xff\xd8\xff", ".jpeg": b"\xff\xd8\xff"}
-MAX_PAGES = 100
+MAX_PAGES = 100           # par fichier
+MAX_PAGES_TOTAL = 200     # pour tout le diaporama
+MAX_DOCUMENTS = 20
 MAX_TRAVAIL = 1024 ** 3
 MAX_FICHIER = 10 * 1024 * 1024
 journal_technique = logging.getLogger("patiento")
@@ -56,15 +59,16 @@ LIMITES = ('ulimit -v 1048576 2>/dev/null; ulimit -t 300; '
 
 
 def nettoyer_diapos(slides_dir, garder):
+    """Efface les dossiers de diapositives qui ne sont pas dans `garder` (ensemble d'identifiants)."""
     if not slides_dir.exists():
         return
     for dossier in slides_dir.iterdir():
-        if dossier.name != garder:
+        if dossier.name not in garder:
             shutil.rmtree(dossier, ignore_errors=True)
 
 
 def convertir_diaporama(slides_dir, source, nom_origine, sur_etat, sur_fin):
-    """Convertit un PDF ou une image en diapositives PNG 1920 px."""
+    """Convertit un PDF ou une image en diapositives PNG 1920 px, ajoutées au diaporama par `sur_fin`."""
     travail = source.parent
     try:
         ext = source.suffix.lower()
@@ -88,11 +92,16 @@ def convertir_diaporama(slides_dir, source, nom_origine, sur_etat, sur_fin):
             raise ValueError(f"Le PDF dépasse {MAX_PAGES} pages.")
         if sum(f.stat().st_size for f in sortie.iterdir()) > MAX_TRAVAIL:
             raise ValueError("Les images produites sont trop volumineuses.")
-        version = time.strftime("%Y%m%d-%H%M%S")
+        # Suffixe aléatoire : deux images converties dans la même seconde auraient le même dossier.
+        version = f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
         slides_dir.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(sortie), slides_dir / version)
-        sur_fin(version, fichiers, nom_origine)
-        nettoyer_diapos(slides_dir, garder=version)
+        cible = slides_dir / version
+        shutil.move(str(sortie), cible)
+        try:
+            sur_fin(version, fichiers, nom_origine)  # peut refuser (limites du diaporama)
+        except Exception:
+            shutil.rmtree(cible, ignore_errors=True)
+            raise
     except FileNotFoundError as exc:
         sur_etat("erreur", f"Outil manquant sur le serveur : {exc.filename}")
     except subprocess.TimeoutExpired:

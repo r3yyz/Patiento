@@ -26,18 +26,24 @@
   <section class="carte" id="diaporama">
     <div class="titre-carte">
       <h2>Diaporama</h2>
-      <button class="bouton danger petit" id="supprimer-diapo" type="button" hidden>Retirer le diaporama</button>
+      <button class="bouton danger petit" id="supprimer-diapo" type="button" hidden>Tout retirer</button>
     </div>
-    <p>Déposez un PDF ou une image : il remplace le diaporama actuel. Pour une présentation PowerPoint, exportez-la d'abord en PDF (Fichier, Exporter). Format conseillé : 16:9, gros caractères. 100 pages et 200 Mo au maximum.</p>
+    <p>Déposez un ou plusieurs PDF ou images : ils s'ajoutent à la suite du diaporama, qui passe les documents dans l'ordre de la liste. Pour une présentation PowerPoint, exportez-la d'abord en PDF (Fichier, Exporter). Format conseillé : 16:9, gros caractères. 100 pages et 200 Mo par fichier, 20 documents et 200 diapositives en tout.</p>
     <label class="depot" id="depot">
-      <strong>Glisser le fichier ici, ou cliquer pour le choisir</strong>
-      <span class="aide">PDF, PNG ou JPG</span>
-      <input type="file" id="fichier" accept=".pdf,.png,.jpg,.jpeg">
+      <strong>Glisser les fichiers ici, ou cliquer pour les choisir</strong>
+      <span class="aide">PDF, PNG ou JPG, un ou plusieurs à la fois</span>
+      <input type="file" id="fichier" accept=".pdf,.png,.jpg,.jpeg" multiple>
     </label>
+    <p class="aide" id="envoi" hidden aria-live="polite"></p>
     <div class="barre" id="barre" hidden><span></span></div>
     <p class="statut" id="statut" hidden></p>
+    <h3 class="sous-titre-carte" id="titre-documents">Documents du diaporama</h3>
+    <ol class="documents" id="documents" aria-labelledby="titre-documents"></ol>
     <p class="aide" id="info-diapo"></p>
-    <div class="vignettes" id="vignettes"></div>
+    <details class="toutes-diapos" id="toutes-diapos" hidden>
+      <summary>Voir toutes les diapositives</summary>
+      <div class="vignettes" id="vignettes"></div>
+    </details>
   </section>
 
   <section class="carte" id="messages">

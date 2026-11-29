@@ -5,53 +5,129 @@ let sallesModifiees = false;
 let reglagesModifies = false;
 
 // ---------- Diaporama ----------
-async function televerser(fichier) {
-  if (!fichier) return;
+let envoiEnCours = false;
+
+// Envoie un fichier ; renvoie le message d'erreur, ou null si le serveur l'a accepté.
+async function envoyerFichier(fichier) {
   await chargerAcces();
-  const xhr = new XMLHttpRequest();
-  xhr.open("POST", "/api/diaporama");
-  xhr.setRequestHeader("X-Patiento-Jeton", jetonAcces);
-  xhr.setRequestHeader("X-Nom-Fichier", encodeURIComponent(fichier.name));
-  $("barre").hidden = false;
-  xhr.upload.onprogress = (e) => {
-    if (e.lengthComputable) $("barre").firstElementChild.style.width = `${(100 * e.loaded) / e.total}%`;
-  };
-  xhr.onloadend = () => {
-    $("barre").hidden = true;
-    $("barre").firstElementChild.style.width = "0";
-    if (xhr.status >= 400) {
+  return new Promise((resoudre) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/diaporama");
+    xhr.setRequestHeader("X-Patiento-Jeton", jetonAcces);
+    xhr.setRequestHeader("X-Nom-Fichier", encodeURIComponent(fichier.name));
+    $("barre").hidden = false;
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) $("barre").firstElementChild.style.width = `${(100 * e.loaded) / e.total}%`;
+    };
+    xhr.onloadend = () => {
+      $("barre").hidden = true;
+      $("barre").firstElementChild.style.width = "0";
+      if (xhr.status && xhr.status < 400) return resoudre(null);
       let msg = "Envoi impossible.";
       try { msg = JSON.parse(xhr.responseText).erreur || msg; } catch (e) {}
-      notifier(msg, true);
-    }
-  };
-  xhr.send(fichier);
+      resoudre(msg);
+    };
+    xhr.send(fichier);
+  });
 }
-$("fichier").addEventListener("change", (e) => { televerser(e.target.files[0]); e.target.value = ""; });
+
+// La conversion se fait en arrière-plan : on attend sa fin avant d'envoyer le fichier suivant.
+async function attendreConversion() {
+  for (let i = 0; i < 1200; i++) {
+    await new Promise((r) => setTimeout(r, 400));
+    try {
+      const e = await (await fetch("/api/etat", { cache: "no-store" })).json();
+      if (e.conversion.etat !== "en_cours") return e.conversion;
+    } catch (err) { /* coupure passagère : on réessaie */ }
+  }
+  return { etat: "erreur", message: "La conversion ne répond plus." };
+}
+
+async function televerser(liste) {
+  const fichiers = [...(liste || [])];
+  if (!fichiers.length) return;
+  if (envoiEnCours) { notifier("Un envoi est déjà en cours : attendez qu'il se termine.", true); return; }
+  envoiEnCours = true;
+  const erreurs = [];
+  let ajoutes = 0;
+  try {
+    for (const [i, fichier] of fichiers.entries()) {
+      $("envoi").hidden = false;
+      $("envoi").textContent = fichiers.length > 1
+        ? `Fichier ${i + 1} sur ${fichiers.length} : ${fichier.name}` : `Envoi de ${fichier.name}…`;
+      const refus = await envoyerFichier(fichier);
+      const fin = refus ? { etat: "erreur", message: refus } : await attendreConversion();
+      if (fin.etat === "erreur") erreurs.push(`${fichier.name} : ${fin.message}`);
+      else ajoutes++;
+    }
+  } finally {
+    envoiEnCours = false;
+    $("envoi").hidden = true;
+  }
+  if (erreurs.length) notifier(`${ajoutes} ajouté(s), ${erreurs.length} refusé(s). ${erreurs.join(" · ")}`, true);
+  else notifier(ajoutes > 1 ? `${ajoutes} documents ajoutés au diaporama.` : "Document ajouté au diaporama.");
+}
+$("fichier").addEventListener("change", (e) => { televerser(e.target.files); e.target.value = ""; });
 const depot = $("depot");
 ["dragenter", "dragover"].forEach((t) => depot.addEventListener(t, (e) => { e.preventDefault(); depot.classList.add("survol"); }));
 ["dragleave", "drop"].forEach((t) => depot.addEventListener(t, (e) => { e.preventDefault(); depot.classList.remove("survol"); }));
-depot.addEventListener("drop", (e) => televerser(e.dataTransfer.files[0]));
+depot.addEventListener("drop", (e) => televerser(e.dataTransfer.files));
 $("supprimer-diapo").addEventListener("click", async () => {
-  if (!confirm("Retirer le diaporama de l'écran ?")) return;
-  try { await envoyerJson("/api/diaporama/suppression"); notifier("Diaporama retiré."); }
+  if (!confirm("Retirer tous les documents du diaporama ?")) return;
+  try { await envoyerJson("/api/diaporama/suppression"); notifier("Diaporama vidé."); }
   catch (err) { notifier(err.message, true); }
 });
 
+async function retirerDocument(doc) {
+  if (!confirm(`Retirer « ${doc.source} » du diaporama ?`)) return;
+  try { await envoyerJson("/api/diaporama/document/suppression", { id: doc.id }); notifier(`« ${doc.source} » retiré.`); }
+  catch (err) { notifier(err.message, true); }
+}
+
+async function deplacerDocument(index, sens) {
+  const ids = etat.diaporama.documents.map((d) => d.id);
+  [ids[index], ids[index + sens]] = [ids[index + sens], ids[index]];
+  try { await envoyerJson("/api/diaporama/ordre", { ids }); }
+  catch (err) { notifier(err.message, true); }
+}
+
+let cleDocuments = null;
 function rendreDiaporama(e) {
   const c = e.conversion;
   $("statut").hidden = c.etat === "inactif";
   $("statut").className = `statut ${c.etat}`;
   $("statut").textContent = c.message;
   const d = e.diaporama;
-  $("supprimer-diapo").hidden = !d.images.length;
-  $("info-diapo").textContent = d.images.length
-    ? `En ligne : « ${d.source} », ${d.images.length} diapositive(s), mis à jour le ${d.date}.`
-    : "Aucun diaporama : l'écran affiche un message de bienvenue.";
+  const docs = d.documents;
+  $("supprimer-diapo").hidden = !docs.length;
+  $("titre-documents").hidden = !docs.length;
+  $("toutes-diapos").hidden = !d.images.length;
+  $("info-diapo").textContent = docs.length
+    ? `${docs.length} document(s), ${d.images.length} diapositive(s) en tout, passées dans cet ordre.`
+    : "Aucun document : l'écran affiche un message de bienvenue.";
+  const cle = docs.map((x) => `${x.id}:${x.source}`).join("|");
+  if (cle !== cleDocuments) {
+    cleDocuments = cle;
+    $("documents").replaceChildren(...docs.map((doc, i) => elt("li", { class: "document" },
+      elt("img", { src: doc.apercu, alt: "", loading: "lazy" }),
+      elt("div", { class: "document-texte" },
+        elt("strong", {}, doc.source),
+        elt("span", { class: "aide" }, `${doc.pages} diapositive(s) · ajouté le ${doc.date}`)),
+      elt("div", { class: "document-actions" },
+        boutonOrdre("↑", `Monter « ${doc.source} »`, i === 0, () => deplacerDocument(i, -1)),
+        boutonOrdre("↓", `Descendre « ${doc.source} »`, i === docs.length - 1, () => deplacerDocument(i, 1)),
+        elt("button", { type: "button", class: "bouton danger petit", onclick: () => retirerDocument(doc) }, "Retirer")))));
+  }
   const actuelles = [...$("vignettes").querySelectorAll("img")].map((i) => i.getAttribute("src")).join("|");
   if (actuelles !== d.images.join("|")) {
     $("vignettes").replaceChildren(...d.images.map((src, i) => elt("img", { src, alt: `Diapositive ${i + 1}`, loading: "lazy" })));
   }
+}
+
+function boutonOrdre(texte, libelle, desactive, action) {
+  const b = elt("button", { type: "button", class: "bouton secondaire petit ordre", "aria-label": libelle, title: libelle, onclick: action }, texte);
+  b.disabled = desactive;
+  return b;
 }
 
 // ---------- Messages ----------

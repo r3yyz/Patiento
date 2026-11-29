@@ -194,17 +194,19 @@ Entre deux appels, la TV fait défiler un diaporama : informations de santé, ho
 - Ne rien mettre d'important dans le **coin inférieur droit** : l'encart « Derniers appels » s'y superpose pendant quelques minutes après chaque appel.
 - Les **animations, transitions, vidéos et sons ne sont pas repris** : chaque diapositive devient une image fixe.
 
-**Formats acceptés** : PDF (100 pages au maximum) ou image seule (`.png`, `.jpg`). Taille maximale : 200 Mo. Les fichiers PowerPoint et LibreOffice doivent d'abord être exportés en PDF.
+**Formats acceptés** : PDF (100 pages au maximum) ou image seule (`.png`, `.jpg`), 200 Mo par fichier. Le diaporama peut contenir jusqu'à 20 documents et 200 diapositives en tout. Les fichiers PowerPoint et LibreOffice doivent d'abord être exportés en PDF.
 
-**Mettre en ligne (ou remplacer) le diaporama**
+**Ajouter des documents**
 
-1. Section **Diaporama** : glisser le fichier dans le cadre **Glisser le fichier ici, ou cliquer pour le choisir**, ou cliquer dans le cadre pour le sélectionner.
-2. Une barre montre l'envoi, puis l'état de la conversion : « Réception du fichier… », « Conversion du PDF… », « Création des images… ». Compter de quelques secondes à quelques minutes selon la taille.
-3. À la fin, « N diapositive(s) en ligne. » s'affiche, avec les vignettes de chaque diapositive. Le nouveau diaporama **remplace** l'ancien sur la TV.
+1. Section **Diaporama** : glisser un ou plusieurs fichiers dans le cadre **Glisser les fichiers ici, ou cliquer pour les choisir**, ou cliquer dans le cadre pour les sélectionner (touche Ctrl ou Cmd pour en choisir plusieurs).
+2. Les fichiers partent l'un après l'autre (« Fichier 2 sur 3 : … ») ; une barre montre l'envoi, puis l'état de la conversion. Compter de quelques secondes à quelques minutes selon la taille.
+3. Chaque document s'ajoute **à la suite** des autres dans la liste **Documents du diaporama**. Un fichier refusé (format, taille) n'empêche pas les autres d'être ajoutés : un message indique lequel et pourquoi.
 
-La ligne d'information indique ce qui est en ligne : « En ligne : « Presentation.pdf », 8 diapositive(s), mis à jour le … ».
-
-**Retirer le diaporama** : bouton **Retirer le diaporama**, puis confirmer. La TV affiche alors « Bienvenue » et le nom de la structure.
+**Gérer les documents** : la liste montre pour chacun un aperçu, son nom, son nombre de diapositives et sa date d'ajout. La TV les passe dans l'ordre de la liste.
+- **↑ / ↓** : changer la place d'un document ;
+- **Retirer** : enlever un document (après confirmation) ;
+- **Voir toutes les diapositives** : vignettes de toutes les pages, dans l'ordre de passage ;
+- **Tout retirer** : vider le diaporama. La TV affiche alors « Bienvenue » et le nom de la structure.
 
 **La durée de chaque diapositive** se règle dans **Réglages** (10 secondes par défaut).
 
