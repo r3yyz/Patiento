@@ -2,7 +2,7 @@
 
 Fiche de déploiement propre à la [maison de santé pluriprofessionnelle de Lamotte-Beuvron](https://www.coeurdesologne.com/jentreprends/chercher-un-local/la-maison-de-sante-pluriprofessionnelle/). **Ce dossier reste dans le dépôt privé** : il n'est jamais publié dans `patiento-app`.
 
-Le fonctionnement général, l'installation et la maintenance sont décrits dans le [README principal](../../README.md). Version visée : **2.0.0** (postes autorisés, rôles, pare-feu, kiosque, HDMI-CEC).
+Le fonctionnement général, l'installation et la maintenance sont décrits dans le [README principal](../../README.md). Version installée : **2.0.1** (29/11/2026, VM 900) (postes autorisés, rôles, pare-feu, kiosque, HDMI-CEC).
 
 ## Déploiement provisoire (depuis le 28/11/2026)
 
@@ -28,7 +28,7 @@ L'IP publique de la MSP n'est écrite que dans Cloudflare et NPM, jamais dans le
 Exploitation :
 - Code administrateur : `ssh admin@192.168.0.150 sudo patiento-admin`, à saisir depuis un PC **de la MSP** (seule IP autorisée).
 - Mise à jour : copier le code sur la VM puis `sudo ./installer/install.sh` (les options mémorisées sont reprises), puis `sudo systemctl disable --now patiento-kiosque patiento-tv-on.timer patiento-tv-off.timer` (l'installeur les réactive).
-- Retour arrière : snapshots Proxmox `avant-statique-20261128`, `avant-correctifs-20261128` ou sauvegarde PBS.
+- Retour arrière : snapshots Proxmox `avant-statique-20261128`, `avant-correctifs-20261128`, `avant-2-0-1-20261129` ou sauvegarde PBS.
 - Après un changement d'IP ou de nom : `sudo systemctl start patiento-certificats.service` (le certificat ne se refait sinon qu'une fois par mois).
 
 Points d'attention :
