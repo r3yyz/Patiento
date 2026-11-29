@@ -2,8 +2,10 @@ name: Qualité
 on: [push, pull_request]
 jobs:
   controle:
-    runs-on: ubuntu-latest
+    # ubuntu-24.04 et non ubuntu-latest : Python 3.9 (minimum du projet) n'est plus fourni sur Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     strategy:
+      fail-fast: false  # un échec n'annule pas la vérification de l'autre version de Python
       matrix:
         python: ["3.9", "3.13"]
     steps:
@@ -16,6 +18,7 @@ jobs:
       - run: ruff check --isolated --select E9,F patiento server.py tests
       # Exclusions justifiées : B104 écoute voulue sur le réseau local ; B404/B603 sous-processus aux arguments fixes (pdftoppm, bwrap) ; B108 /tmp interne au bac à sable bwrap.
       - run: bandit -q -r patiento server.py -s B104,B404,B603,B108
-      - run: pip-audit -r installer/piper-amd64.txt
-      - run: pip-audit -r installer/piper-arm64.txt
+      # --disable-pip : fichiers épinglés avec empreintes, analysés sans installer (versions prévues pour Debian 13, pas pour le Python du poste)
+      - run: pip-audit --disable-pip -r installer/piper-amd64.txt
+      - run: pip-audit --disable-pip -r installer/piper-arm64.txt
       - run: bash -n installer/install.sh && bash -n installer/certificats.sh

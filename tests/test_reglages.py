@@ -38,7 +38,7 @@ class TestReglages(unittest.TestCase):
         (self.dossier / "config.json").write_text(json.dumps(ancienne), encoding="utf-8")
         s = Store(Voix(""), self.dossier)
         self.assertEqual(s.config["salles"][0]["salle"], "9")
-        self.assertEqual(s.config["diaporama"]["source"], "x.pptx")
+        self.assertEqual(s.config["diaporama"]["documents"][0]["source"], "x.pptx")
         self.assertIs(s.config["afficher_recents"], False)
 
     def test_mode_640(self):
@@ -57,7 +57,7 @@ if __name__ == "__main__":
 
 class TestEcritureAtomique(unittest.TestCase):
     def test_surrogate_refuse_en_400_et_serveur_intact(self):
-        from tests.aide import JSON, ServeurTest
+        from tests.aide import ServeurTest
         with ServeurTest(locaux=False) as s:
             h = s.autoriser("admin")
             for chemin, corps in (("/api/messages", '{"texte":"x\\ud800"}'),
