@@ -686,6 +686,9 @@ class ServeurLimite(ThreadingHTTPServer):
     """Serveur qui plafonne les connexions distantes simultanées (l'écran local reste servi)."""
 
     daemon_threads = True
+    # File d'attente de listen() : 5 par défaut, trop peu en HTTP/1.0 (une connexion par fichier,
+    # plusieurs postes ou un relais comme NPM) : les connexions en trop étaient coupées.
+    request_queue_size = 128
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

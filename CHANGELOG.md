@@ -1,5 +1,17 @@
 # Journal des versions
 
+## 2.0.1
+
+Corrections issues des essais sur une machine virtuelle Debian 13 amd64.
+
+- Serveur : file d'attente des connexions portée de 5 à 128. Avec plusieurs postes ou derrière un relais, des connexions étaient coupées et une page pouvait s'afficher sans style ni police.
+- Installeur : paquet `kbd` ajouté (la commande `chvt` du kiosque manquait sur une Debian minimale, l'écran restait noir).
+- Installeur : le pare-feu démarre sans les dépendances par défaut de systemd, ce qui supprime un cycle de démarrage avec cloud-init sur les machines virtuelles.
+- Guide du certificat : un bouton par appareil (Windows, Mac, iPhone/iPad, Android, Firefox), l'appareil détecté est présélectionné ; étapes revues.
+- Mobile : la notification s'affiche en haut de l'écran et ne cache plus la liste des appels.
+- README : licences de la voix précisées, procédure de désinstallation complète, essai amd64.
+- Essais réels : machine virtuelle Debian 13 amd64 ajoutée (installation complète, pare-feu, kiosque, voix).
+
 ## 2.0.0
 
 Mise en conformité suite à un audit de sécurité et de conformité.
