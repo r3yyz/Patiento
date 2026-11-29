@@ -1,5 +1,13 @@
 # Journal des versions
 
+## 2.1.0
+
+- Diaporama en plusieurs documents : on dépose un ou plusieurs PDF ou images à la fois, chacun s'ajoute à la suite au lieu de remplacer le diaporama. Liste « Documents du diaporama » dans la page Contenus : aperçu, nombre de diapositives, date, boutons ↑ / ↓ pour l'ordre, Retirer, Tout retirer, Voir toutes les diapositives. Un fichier refusé n'empêche pas les autres d'être ajoutés.
+- Limites : 100 pages et 200 Mo par fichier (inchangé), 20 documents et 200 diapositives en tout.
+- API : `/api/diaporama/document/suppression` `{id}` et `/api/diaporama/ordre` `{ids}`. Le diaporama déjà en ligne devient le premier document de la liste lors de la mise à jour.
+- Le message de conversion est effacé quand on vide le diaporama.
+- Intégration continue : Ubuntu 24.04 (Python 3.9 n'est plus fourni sur ubuntu-latest), une version de Python en échec n'annule plus l'autre, analyse des dépendances de la voix sans les installer.
+
 ## 2.0.1
 
 Corrections issues des essais sur une machine virtuelle Debian 13 amd64.
